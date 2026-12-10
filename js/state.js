@@ -89,6 +89,7 @@ export function sanitizeSettings(raw) {
   s.showFps = s.showFps === true;
   s.demo = s.demo === true;
   if (!['low', 'medium', 'high'].includes(s.camera)) s.camera = DEFAULT_SETTINGS.camera;
+  if (!['line', 'arrow', 'both'].includes(s.routeStyle)) s.routeStyle = DEFAULT_SETTINGS.routeStyle;
   // Drop unknown keys so old versions do not leave junk behind.
   return Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((k) => [k, s[k]]));
 }

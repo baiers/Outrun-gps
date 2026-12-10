@@ -18,6 +18,9 @@ import { FloatList, MAT, polylineNormals, ribbon } from './mesh.js';
 
 const DEFAULT_WIDTH = WORLD.defaultLaneWidth * 2;
 
+// Width of the route stripe in your lane (metres).
+const STRIPE_WIDTH = 0.5;
+
 export class RoutePath {
   /**
    * @param prepared  prepared route (routing.js): pts, cum, length, nodes?
@@ -208,7 +211,7 @@ export function buildRouteMesh(path, { stripe = true, goal = true } = {}) {
       sx[i] = xs[i] + normals.nx[i] * off;
       sy[i] = ys[i] + normals.ny[i] * off;
     }
-    ribbon(overlay, sx, sy, 1.1, MAT.route, { caps: false });
+    ribbon(overlay, sx, sy, STRIPE_WIDTH, MAT.route, { caps: false });
   }
 
   // Chequered finish line across the road at the end.

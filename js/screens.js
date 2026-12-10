@@ -78,6 +78,7 @@ export class Screens {
     };
     seg('set-theme', 'theme', String);
     seg('set-camera', 'camera', String);
+    seg('set-route', 'routeStyle', String);
     seg('set-units', 'units', String);
     seg('set-fps', 'fps', Number);
     seg('set-showfps', 'showFps', (v) => v === 'true');
@@ -293,6 +294,7 @@ export class Screens {
     };
     mark('set-theme', settings.theme);
     mark('set-camera', settings.camera);
+    mark('set-route', settings.routeStyle);
     mark('set-units', settings.units);
     mark('set-fps', settings.fps);
     mark('set-showfps', settings.showFps);

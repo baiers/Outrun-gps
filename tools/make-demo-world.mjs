@@ -3,7 +3,7 @@
 //
 // Input: raw OSM JSON files (Overpass `out body; >; out skel qt;` output or
 // OSM API map.json), one or more, covering the tiles along the demo route.
-// The tool merges them, keeps the tiles within WORLD.corridorMetres of the
+// The tool merges them, keeps the tiles within 300 m of the
 // route and writes them in the same format the app caches downloaded tiles.
 //
 //   node tools/make-demo-world.mjs assets/demo-route.json out.json raw1.json raw2.json ...
@@ -19,7 +19,7 @@ if (!routeFile || !output || !inputs.length) {
   process.exit(1);
 }
 const route = prepareRoute(JSON.parse(readFileSync(routeFile, 'utf8')));
-const tiles = tilesAlongRoute(route, 0, route.length, 200);
+const tiles = tilesAlongRoute(route, 0, route.length, 300);
 
 const seen = new Set();
 const elements = [];

@@ -20,8 +20,9 @@
  * switching theme never rebuilds geometry.
  */
 
-import { CAMERA } from '../config.js';
+import { ARROW, CAMERA } from '../config.js';
 import { hexToRgb } from '../utils.js';
+import { iconRows } from '../sprites.js';
 import { MAT } from './mesh.js';
 
 // ---------------------------------------------------------------------------
@@ -160,6 +161,8 @@ uniform mat4 u_vp;
 uniform vec3 u_off;
 uniform vec2 u_right;        // camera right vector on the ground
 uniform float u_nearCull;    // trees closer than this (along the view) are hidden
+uniform float u_width;       // half width as a share of the height
+uniform float u_lift;        // metres above the ground (the turn arrow floats)
 varying vec2 v_uv;
 varying vec2 v_rel;
 varying float v_seed;
@@ -174,8 +177,8 @@ void main() {
     v_seed = 0.0;
     return;
   }
-  p.xy += u_right * a_t.z * h * 0.36;
-  p.z += a_t.w * h;
+  p.xy += u_right * a_t.z * h * u_width;
+  p.z += u_lift + a_t.w * h;
   gl_Position = u_vp * vec4(p, 1.0);
   v_uv = vec2(a_t.z * 0.5 + 0.5, 1.0 - a_t.w);
   v_rel = p.xy;
@@ -184,9 +187,9 @@ void main() {
 
 const TREE_FS = `${PRECISION}
 uniform sampler2D u_tex;
-uniform vec3 u_crown0;
-uniform vec3 u_crown1;
-uniform vec3 u_trunk;
+uniform vec3 u_col1;         // colours of the three texture codes
+uniform vec3 u_col2;
+uniform vec3 u_col3;
 uniform vec3 u_fog;
 uniform vec2 u_fogRange;
 varying vec2 v_uv;
@@ -196,7 +199,7 @@ void main() {
   float v_dist = length(v_rel);
   float k = texture2D(u_tex, v_uv).r * 3.0;
   if (k < 0.5) discard;
-  vec3 c = k < 1.5 ? u_crown0 : (k < 2.5 ? u_crown1 : u_trunk);
+  vec3 c = k < 1.5 ? u_col1 : (k < 2.5 ? u_col2 : u_col3);
   c *= 0.85 + 0.3 * v_seed;
   float f = smoothstep(u_fogRange.x, u_fogRange.y, v_dist);
   gl_FragColor = vec4(mix(c, u_fog, f), 1.0);
@@ -234,10 +237,14 @@ const TREE_ART = [
 // Small matrix helpers (column-major, like WebGL)
 // ---------------------------------------------------------------------------
 
-function perspective(fovDeg, aspect, near, far) {
+/**
+ * Perspective projection. `shift` moves the picture up by that much of the
+ * half screen height (a lens shift: vertical lines stay vertical).
+ */
+function perspective(fovDeg, aspect, near, far, shift = 0) {
   const f = 1 / Math.tan((fovDeg * Math.PI) / 360);
   const nf = 1 / (near - far);
-  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, -shift, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
 }
 
 /** View matrix for a camera at the origin looking along `dir` with z up. */
@@ -290,6 +297,8 @@ export class WorldGL {
     if (!this.gl) throw new Error('WebGL is not available');
     this.tiles = new Map(); // key -> { origin, buffers }
     this.route = null; // { origin, buffers } for the route road
+    this.showStripe = true; // the half transparent stripe in your lane
+    this.arrow = null; // { x, y, icon } floating turn arrow, or null
     this.lost = false;
     this.onRestored = null;
     this.theme = null;
@@ -300,6 +309,7 @@ export class WorldGL {
     canvas.addEventListener('webglcontextrestored', () => {
       this.lost = false;
       this.init();
+      this.arrowTex = null;
       this.tiles.clear();
       this.route = null;
       if (this.theme) this.setTheme(this.theme);
@@ -317,6 +327,11 @@ export class WorldGL {
     const R = CAMERA.far;
     this.groundBuf = this.buffer(new Float32Array([-R, -R, 0, R, -R, 0, R, R, 0, -R, -R, 0, R, R, 0, -R, R, 0]));
     this.treeTex = this.makeTreeTexture();
+    // The floating turn arrow: one square billboard (same layout as a tree).
+    const corners = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]];
+    this.arrowBuf = this.buffer(new Float32Array(corners.flatMap(([cx, cy]) => [0, 0, cx, cy, ARROW.size, 0.5])));
+    this.arrowTex = null;
+    this.arrowIcon = '';
     gl.clearColor(0, 0, 0, 0);
   }
 
@@ -359,18 +374,22 @@ export class WorldGL {
   }
 
   makeTreeTexture() {
+    return this.makeCodeTexture(TREE_ART, { a: 85, b: 170, t: 255 });
+  }
+
+  /** A texture from char art: each character becomes a colour code (0 = see-through). */
+  makeCodeTexture(rows, code, tex = null) {
     const gl = this.gl;
-    const w = 16;
-    const h = TREE_ART.length;
+    const w = rows[0].length;
+    const h = rows.length;
     const px = new Uint8Array(w * h * 4);
-    const code = { '.': 0, a: 85, b: 170, t: 255 };
-    TREE_ART.forEach((row, y) => {
+    rows.forEach((row, y) => {
       for (let x = 0; x < w; x++) {
         const v = code[row[x]] || 0;
         px.set([v, v, v, 255], (y * w + x) * 4);
       }
     });
-    const tex = gl.createTexture();
+    tex = tex || gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -413,6 +432,7 @@ export class WorldGL {
       crown0: rgb(world.crowns[0]),
       crown1: rgb(world.crowns[1]),
       trunk: rgb(world.trunk),
+      route: rgb(world.route),
       litShare: world.litShare,
       neon: world.style === 'neon' ? 1 : 0,
     };
@@ -474,7 +494,16 @@ export class WorldGL {
     const W = this.canvas.width;
     const H = this.canvas.height;
     this.cam = cam;
-    this.proj = perspective(fov, W / H, CAMERA.near, CAMERA.far);
+    // Shift the picture up so the car (close below the camera) stands near
+    // the bottom of the screen instead of being cut off.
+    let shift = 0;
+    if (cam.back) {
+      const pitch = Math.atan2(cam.z - cam.lookZ, Math.hypot(cam.lookX - cam.x, cam.lookY - cam.y));
+      const below = Math.atan2(cam.z, cam.back) - pitch;
+      const ndc = -Math.tan(below) / Math.tan((fov * Math.PI) / 360);
+      shift = Math.max(0, CAMERA.carScreenY - ndc);
+    }
+    this.proj = perspective(fov, W / H, CAMERA.near, CAMERA.far, shift);
     const dx = cam.lookX - cam.x;
     const dy = cam.lookY - cam.y;
     const dz = cam.lookZ - cam.z;
@@ -483,7 +512,8 @@ export class WorldGL {
     const l = Math.hypot(dx, dy) || 1;
     this.right = [dy / l, -dx / l];
     this.forward = [dx / l, dy / l];
-    this.nearCull = cam.back ? cam.back * 0.6 : 4;
+    // Trees level with the car or behind it would cover the screen.
+    this.nearCull = cam.back ? cam.back + 1.5 : 4;
   }
 
   /** Screen position (scene pixels) of a world point; null when behind the camera. */
@@ -552,12 +582,14 @@ export class WorldGL {
     flatPass(tiles, 'roads');
     flatPass(tiles, 'markings');
     if (this.route) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.uniform1f(f.u.u_alpha, 0.62);
-      flatPass([this.route], 'overlay');
-      gl.uniform1f(f.u.u_alpha, 1);
-      gl.disable(gl.BLEND);
+      if (this.showStripe) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.uniform1f(f.u.u_alpha, 0.78);
+        flatPass([this.route], 'overlay');
+        gl.uniform1f(f.u.u_alpha, 1);
+        gl.disable(gl.BLEND);
+      }
       flatPass([this.route], 'markings'); // chequered goal
     }
 
@@ -599,9 +631,11 @@ export class WorldGL {
     gl.uniformMatrix4fv(tr.u.u_vp, false, this.vp);
     gl.uniform2fv(tr.u.u_right, this.right);
     gl.uniform1f(tr.u.u_nearCull, this.nearCull);
-    gl.uniform3fv(tr.u.u_crown0, c.crown0);
-    gl.uniform3fv(tr.u.u_crown1, c.crown1);
-    gl.uniform3fv(tr.u.u_trunk, c.trunk);
+    gl.uniform1f(tr.u.u_width, 0.36);
+    gl.uniform1f(tr.u.u_lift, 0);
+    gl.uniform3fv(tr.u.u_col1, c.crown0);
+    gl.uniform3fv(tr.u.u_col2, c.crown1);
+    gl.uniform3fv(tr.u.u_col3, c.trunk);
     gl.uniform3fv(tr.u.u_fog, c.fog);
     gl.uniform2fv(tr.u.u_fogRange, fogRange);
     gl.activeTexture(gl.TEXTURE0);
@@ -615,6 +649,30 @@ export class WorldGL {
       gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 24, 0);
       gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 16);
       gl.drawArrays(gl.TRIANGLES, 0, t.trees.count / 6);
+    }
+
+    // --- the floating turn arrow ---
+    const arrow = this.arrow;
+    if (arrow) {
+      if (arrow.icon !== this.arrowIcon || !this.arrowTex) {
+        this.arrowTex = this.makeCodeTexture(iconRows(arrow.icon), { '#': 85, o: 170, w: 255 }, this.arrowTex);
+        this.arrowIcon = arrow.icon;
+      }
+      // It bobs gently, so it reads as floating.
+      const bob = Math.sin((performance.now() / 1000) * Math.PI * 1.6) * 0.3;
+      gl.bindTexture(gl.TEXTURE_2D, this.arrowTex);
+      gl.uniform1f(tr.u.u_nearCull, -1e9);
+      gl.uniform1f(tr.u.u_width, 0.5);
+      gl.uniform1f(tr.u.u_lift, ARROW.lift + bob);
+      gl.uniform3fv(tr.u.u_col1, c.route);
+      gl.uniform3f(tr.u.u_col2, 0.05, 0.03, 0.08);
+      gl.uniform3f(tr.u.u_col3, 1, 1, 1);
+      gl.uniform2f(tr.u.u_fogRange, CAMERA.fogStart * 2, CAMERA.fogEnd * 1.5);
+      gl.uniform3f(tr.u.u_off, arrow.x - cam.x, arrow.y - cam.y, -cam.z);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.arrowBuf.b);
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 16);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
     gl.disableVertexAttribArray(1);
   }

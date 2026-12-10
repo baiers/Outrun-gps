@@ -92,7 +92,7 @@
     <div class="card">
       <h2>GPS er blokeret</h2>
       <p>Appen har ikke lov til at se din position. Sådan slår du det til i Chrome: tryk på hængelåsen eller ⋮, vælg Webstedsindstillinger, Placering, og vælg Tillad. Åbn derefter appen igen.</p>
-      <p>Du kan også prøve appen i demo-tilstand, hvor en simuleret bil kører rundt i København.</p>
+      <p>Du kan også prøve appen i demo-tilstand, hvor en simuleret bil kører rundt i Odense.</p>
       <div class="actions">
         <button class="btn btn-primary" id="btn-retry-permission" type="button">Prøv igen</button>
         <button class="btn" id="btn-demo-from-denied" type="button">Demo-tilstand</button>
@@ -151,6 +151,12 @@
           <button class="btn" type="button" data-value="low">Lav</button>
           <button class="btn" type="button" data-value="medium">Mellem</button>
           <button class="btn" type="button" data-value="high">Høj</button>
+        </div>
+        <div class="label">Rute</div>
+        <div class="seg" id="set-route">
+          <button class="btn" type="button" data-value="line">Streg</button>
+          <button class="btn" type="button" data-value="arrow">Pil</button>
+          <button class="btn" type="button" data-value="both">Begge</button>
         </div>
         <div class="label">Enheder</div>
         <div class="seg" id="set-units">

@@ -1,8 +1,8 @@
 # Outrun GPS
 
-A turn-by-turn car navigator that draws the road ahead as a 16-bit, Outrun-style pseudo-3D racetrack, with a white Peugeot 405 seen from behind. It is a Progressive Web App (PWA): plain HTML, JavaScript and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
+A turn-by-turn car navigator drawn as a 16-bit, Outrun-style racer, with a white Peugeot 405 seen from behind. The world around you is real: roads with their real shape, width and number of lanes, buildings at their real places and heights, and trees where OpenStreetMap has them, all in chunky low resolution pixels. The car keeps to the right-hand lane. It is a Progressive Web App (PWA): plain HTML, JavaScript, WebGL and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
 
-Version 1.0.0. Primary platform: Chrome on Android 10+, landscape.
+Version 1.2.0. Primary platform: Chrome on Android 10+, landscape.
 
 ## Install on your phone (Android, Chrome)
 
@@ -22,10 +22,10 @@ Open the URL in Chrome, Edge or Firefox. Desktop GPS is often missing or IP base
 
 ## Using it
 
-* **Home screen:** the road follows your driving. Speed is bottom left. **Sæt destination** bottom right, settings (gear) top right.
+* **Home screen:** the car drives through the real streets around you, snapped to the road you are on. Speed is bottom left. **Sæt destination** bottom right, settings (gear) top right. The map data for the area is downloaded as you go (badge **HENTER KORT...**; **INGEN KORTDATA** when offline or the map server fails, then only the route road is drawn).
 * **Search:** type an address or place; results appear as you type. Recent destinations are listed when the field is empty.
 * **Confirm:** shows the route on a neon map with distance and time. **Start navigation**.
-* **Driving:** top left shows the next manoeuvre, its distance and the street; it blinks under 50 m. Roundabouts show the exit number. Top right shows time left, distance left and arrival time. The road ahead bends like the real route ahead.
+* **Driving:** top left shows the next manoeuvre, its distance and the street; it blinks under 50 m. Roundabouts show the exit number. Top right shows time left, distance left and arrival time. The route is shown as a thin stripe in your lane, a floating arrow over the next junction, or both (Settings → Rute).
 * **Tap anywhere** to show **Stop navigation** (and a gear button) for 5 seconds. **Long press** opens settings.
 * If you leave the route, a new route is calculated automatically.
 * At the destination: **ANKOMMET**, a chequered finish line and confetti.
@@ -33,11 +33,14 @@ Open the URL in Chrome, Edge or Firefox. Desktop GPS is often missing or IP base
 
 ### Demo mode
 
-Settings → Demo → Til. A simulated car drives a recorded route in Copenhagen (Rådhuspladsen to Valby). Destinations you search for are driven by the simulated car from its current position. Useful at the desk and for showing the app.
+Settings → Demo → Til. A simulated car drives a recorded route in Odense (Banegården to Odense Zoo, 3.8 km). The map data for that route ships with the app, so demo mode works offline. Destinations you search for are driven by the simulated car from its current position. Useful at the desk and for showing the app.
 
 ### Settings
 
-Theme (Sunset, Midnight, Vaporwave), units (km or miles), frame rate (30 or 60 fps; 30 is the default to save battery and heat), FPS counter, demo mode, clear cache (search cache and destination history). About shows version, credits and the OpenStreetMap attribution.
+* **Tema:** Realtid, Sunset, Midnight, Vaporwave. **Realtid** follows the real sun where you are: night, dawn, daylight and sunset colours blend by the sun's height, and the sun stands at its true compass direction and height, so you only see it when you drive towards it (and buildings can hide a low sun). Sunset and Midnight are fixed retro palettes with the classic sun always ahead; Vaporwave is a neon grid world.
+* **Kamera:** Lav, Mellem (default, the car is about a fifth of the screen width) or Høj (overview).
+* **Rute:** Streg (a thin stripe in your lane), Pil (a pixel arrow floating over the junction of the next turn, visible from about 350 m, pointing the way to turn) or Begge.
+* Units (km or miles), frame rate (30 or 60 fps; 30 is the default to save battery and heat), FPS counter, demo mode, clear cache (search cache, map data and destination history). About shows version, credits and the OpenStreetMap attribution.
 
 ## Hosting
 
@@ -57,15 +60,20 @@ Everything is stored on the phone in `localStorage`: settings, the last 10 desti
 | --- | --- | --- |
 | [FOSSGIS OSRM](https://routing.openstreetmap.de/about.html) (`routing.openstreetmap.de`) | start and destination coordinates | starting a route, rerouting |
 | [Photon by Komoot](https://photon.komoot.io) (`photon.komoot.io`) | the search text and your position rounded to about 100 m | searching |
+| [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) (`overpass-api.de`, fallback `overpass.private.coffee`) | the corners of the map tiles needed (about 550 x 500 m each), which reveals the area you drive in | driving into an area without cached map data |
 
-Both are free, run by volunteers or companies on a fair-use basis, and allow light, non-commercial use only (FOSSGIS: max 1 request per second). The app rate limits itself, caches searches and only asks for a new route when you leave the route (at most every 10 seconds, with back-off). This is fine for a personal app. **For a wider release you need a routing and search provider with a commercial agreement** (for example GraphHopper or Stadia Maps). The routing code is isolated in `js/routing.js` (`fetchRoute` + `normalizeOsrm`) and search in `js/geocode.js`, so the provider can be swapped there.
+All are free, run by volunteers or companies on a fair-use basis, and allow light, non-commercial use only (FOSSGIS: max 1 request per second). Map tiles are cached on the phone in IndexedDB for 30 days (at most 600 tiles), so a commute you drive often is downloaded once a month. A typical trip in town fetches a few hundred kB to a few MB of map data. The app rate limits itself, caches searches and only asks for a new route when you leave the route (at most every 10 seconds, with back-off). This is fine for a personal app. **For a wider release you need a routing and search provider with a commercial agreement** (for example GraphHopper or Stadia Maps). The routing code is isolated in `js/routing.js` (`fetchRoute` + `normalizeOsrm`) and search in `js/geocode.js`, so the provider can be swapped there.
 
 Map data © OpenStreetMap contributors, ODbL. The attribution and a "fix the map" link are shown on the search and route screens and in About.
 
 ## How it works (short)
 
-* `js/road.js` draws the road the way 1980s arcade racers did: the road is a chain of 2 m segments, projected one screen row at a time. Curves come from the real route geometry ahead (bearing change per 2 m, smoothed over about 16 m and softly capped, because pseudo-3D cannot show a 90° city corner literally). Without a destination the road bends with your current turning rate. Hills are cosmetic.
-* The scene is drawn at about 270 pixels tall and scaled up with hard pixel edges. That is the 16-bit look and it is very cheap to draw. If the frame rate drops below 28 fps for 3 seconds the scene resolution steps down to 0.75x, then 0.5x.
+* **Map data:** `js/world/worker.js` (a Web Worker, so the screen never stutters) downloads OpenStreetMap data in fixed tiles of 0.005° x 0.008° (about 550 x 500 m) from Overpass: the tiles along the route corridor (250 m each side, 2.5 km ahead) or within 650 m when you drive without a route. `js/world/osm.js` turns it into roads (class, lanes, lanes per direction, one way, width, layer), buildings (footprints with courtyards; height from `height`, else `building:levels` x 3 m, else a default by building type and footprint, which is what most Danish buildings get), areas (parks, water, woods, grass) and trees (mapped trees, plus sparse pixel trees inside woods and parks that have none mapped).
+* **3D:** `js/world/mesh.js` builds road surfaces, curbs, lane markings (centre line, dashed lane lines, edge lines on motorways), extruded buildings and tree billboards; `js/world/gl.js` draws them with WebGL at about 270 pixels tall and scales up with hard pixel edges. That is the 16-bit look and it is cheap to draw. If the frame rate drops below 28 fps for 3 seconds the resolution steps down to 0.75x, then 0.5x. The world is flat (no elevation data).
+* **Right lane:** OSRM returns the OSM node ids along the route, so each route segment is matched exactly to its OSM way and its lanes and width. The car drives in the centre of the rightmost lane in its direction (a two-lane street: 1.6 m right of the centre line; a one lane one-way street: the middle). Lane changes are eased over a second or two. Which real lane you are in cannot be known from phone GPS.
+* **Camera and car:** a chase camera follows the car (Lav, Mellem, Høj). The car sprite is sized from the 3D projection of a 1.72 m wide 405, so it matches the world, and the picture is shifted so the car stands at the bottom like in Outrun.
+* **Realtime sky:** `js/sun.js` computes the sun's elevation and compass direction from the clock and your position (NOAA formulas, accurate to a fraction of a degree) and blends the palettes; `js/sky.js` draws the sky and sun on a canvas behind the 3D world.
+* Without WebGL the app falls back to the classic pseudo-3D road (`js/road.js`).
 * `js/routing.js` snaps each GPS fix to the route (searching near the last position first, so roads that pass close to themselves do not cause jumps) and predicts movement between fixes, so the road moves smoothly at 30 or 60 fps from 1 Hz GPS. In a tunnel it keeps rolling for 10 seconds, then slows to a stop.
 * `js/gps.js` filters GPS glitches (impossible jumps), derives speed and heading when the phone does not report them, and restarts the location watch when positions stop arriving.
 
@@ -77,7 +85,18 @@ js/app.js            boot, main loop, glue between all parts
 js/config.js         every constant: colours, speeds, thresholds, URLs
 js/state.js          screen state machine + localStorage persistence
 js/renderer.js       canvases, adaptive resolution, car placement
-js/road.js           pseudo-3D road, curve sources, hills
+js/sky.js            sky gradient and sun behind the 3D world
+js/sun.js            sun position and the realtime theme
+js/world/world.js    which map tiles are needed, talks to the worker
+js/world/worker.js   downloads (Overpass), parses and caches (IndexedDB) tiles
+js/world/osm.js      OSM elements to roads, buildings, areas, trees
+js/world/tiles.js    the tile grid
+js/world/mesh.js     3D geometry for one tile
+js/world/gl.js       WebGL renderer: shaders, theme styles, turn arrow
+js/world/route.js    the route in the world: lane matching, stripe, finish
+js/world/pose.js     car position, lane offset, chase camera, road snapping
+js/vendor/earcut.js  polygon triangulation (ISC licence, by Mapbox)
+js/road.js           classic pseudo-3D road (fallback without WebGL)
 js/sprites.js        pixel icons (arrows, gear) and roadside objects as text
 js/peugeot.js        the car sprite as text (edit it pixel by pixel)
 js/hud.js            turn box, ETA, speedometer, badges
@@ -88,14 +107,14 @@ js/routing.js        route fetching, preparation, snapping, smoothing
 js/instructions.js   OSRM manoeuvres to Danish text and icons
 js/wakelock.js       keeps the screen on while driving
 js/utils.js          geo maths, formatting, storage, fetch with timeout
-assets/              icons, font (Press Start 2P, SIL OFL), demo route
+assets/              icons, font (Press Start 2P, SIL OFL), demo route and its map data
 tests/               unit tests (node:test) and browser tests (Playwright)
-tools/               dev scripts: make icons, convert a demo route
+tools/               dev scripts: make icons, convert a demo route, build the demo map
 ```
 
 ### Editing the car
 
-`js/peugeot.js` contains the car as 56 text rows of 96 characters, one character per pixel, with a colour legend at the top. Change characters and reload. To regenerate the app icons from the sprite afterwards: `python3 tools/make-icons.py` (needs Pillow).
+`js/peugeot.js` contains the car as 74 text rows of 96 characters, one character per pixel, with a colour legend at the top. Change characters and reload. To regenerate the app icons from the sprite afterwards: `python3 tools/make-icons.py` (needs Pillow).
 
 ## Development
 
@@ -103,7 +122,9 @@ tools/               dev scripts: make icons, convert a demo route
 python3 -m http.server 8080          # then open http://localhost:8080
 ```
 
-URL switches: `?nosw` skips the service worker (no stale cache while editing), `?debug` enables info logging and exposes `window.__outrun`.
+URL switches: `?nosw` skips the service worker (no stale cache while editing), `?debug` enables info logging and exposes `window.__outrun`, `?clock=2026-06-21T21:30` runs the realtime sky from that time.
+
+`tests/e2e/preview/world.html` renders the demo map without the app (query `along`, `theme`, `cam`), handy when changing the 3D code.
 
 ### Tests
 
@@ -113,7 +134,7 @@ NODE_PATH=$(npm root -g) node tests/e2e/run.cjs                # browser scenari
 NODE_PATH=$(npm root -g) node tests/e2e/soak.cjs 30 30         # 30 min soak at 30 fps
 ```
 
-The browser tests need Playwright with Chromium installed globally (it is not a dependency of the app). They serve the app locally and answer routing and search requests with recorded fixtures from `tests/fixtures`, so they never call the public servers.
+The browser tests need Playwright with Chromium installed globally (it is not a dependency of the app). They serve the app locally and answer routing and search requests with recorded Odense fixtures from `tests/fixtures`, and map requests with a made-up street grid (`tests/e2e/lib.cjs`), so they never call the public servers.
 
 | Scenario | What it checks |
 | --- | --- |
@@ -122,12 +143,16 @@ The browser tests need Playwright with Chromium installed globally (it is not a 
 | `offline` | 60 s offline during a trip, then a restart without internet (served by the service worker, trip resumed) |
 | `lifecycle` | page frozen for 20 s like Android in the background, then resumed; reload resumes the trip |
 | `crash` | an error in the main loop shows the crash screen; Genstart resumes the trip |
+| `world` | WebGL world: demo map under the car, right lane, route matched to OSM ways, tiles stream when driving out of the demo area, camera setting, GPU context loss and restore |
+| `display` | Rute: Pil shows the arrow for the next turn and hides the stripe; Realtid gives a night sky at night |
+| `mapfail` | the map server keeps failing: INGEN KORTDATA, the trip goes on |
+| `nogl` | no WebGL: the classic road takes over |
 | `soak.cjs` | 30 min trip with the CPU slowed 4x: frame rate, memory growth, no errors |
 
 ## Changes from the original v1.0 spec, and why
 
 1. **Real routing (OSRM) instead of line-of-sight.** Turn icons, street names and distance to the next turn need a real route.
-2. **No Overpass.** The road shape comes from the route itself. Polling Overpass every 100 m would break its usage policy and matching GPS to arbitrary ways is fragile.
+2. **Overpass in tiles (since v1.1).** v1.0 had no map data; v1.1 draws the real world. Instead of polling Overpass every 100 m (against its usage policy) the app fetches fixed tiles a few at a time along the route, caches them for 30 days and backs off when the server is busy. The car is placed on the route (exact, from OSRM), not matched to arbitrary ways.
 3. **Photon instead of Nominatim for search.** Nominatim's policy forbids autocomplete from the client, and browsers cannot set a User-Agent anyway.
 4. **Landscape only, HUD as an arcade overlay**, with large driving text (the distance is at least 26 px) because 16 px is too small at arm's length.
 5. **Screen Wake Lock** (missing in the spec): without it the screen sleeps and GPS stops.
@@ -139,7 +164,7 @@ The browser tests need Playwright with Chromium installed globally (it is not a 
 11. **Confirm screen draws the route as a neon vector map** instead of map tiles (no tile usage policy, fits the style).
 12. **No kiosk mode**: it runs as a normal app on your everyday phone. GPS is stopped when the app is hidden and no trip is running.
 13. **30 fps default**, 60 fps selectable.
-14. **Cosmetic hills** (OSRM has no elevation data).
+14. **Flat world** (no elevation data; v1.0 had cosmetic hills).
 15. **Splash only while loading**, not a fixed 2 seconds.
 16. **Speedometer** in the HUD (GPS speed).
 17. **Arrival at 40 m** from the end of the route (or the place), not 100 m.
@@ -172,6 +197,16 @@ Verified here = by the automated tests in a headless Chromium. On device = needs
 | 20 | No sound, no audio APIs | verified here (unit test scans the code) |
 
 ### Test drive checklist (on your phone)
+
+New in 1.1 and 1.2:
+
+* Does the road ahead have the shape you see through the windscreen, with the right number of lanes, and is the car in the right-hand lane?
+* Are the buildings in the right places? Heights are mostly estimated (few Danish buildings have heights in OSM).
+* Settings → Rute → Pil: does the arrow over the junction point into the right street?
+* Settings → Tema → Realtid: does the sky match the time of day, and is the sun where it really is?
+* Check the frame rate in the city centre (Settings → Vis FPS) and how warm the phone gets.
+
+From 1.0:
 
 1. Install, allow location, check the app opens full screen in landscape.
 2. Settings → Vis FPS → Til. Drive a few minutes and check it stays at 30 (or 60 if selected).

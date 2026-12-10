@@ -21,7 +21,7 @@
  * the same three modes.)
  */
 
-import { DEMO, GPS, NAV, RENDER, ROAD, THEMES } from './config.js';
+import { ARROW, DEMO, GPS, NAV, RENDER, ROAD, THEMES } from './config.js';
 import { Renderer } from './renderer.js';
 import { WorldManager } from './world/world.js';
 import { CarPose, forwardOf } from './world/pose.js';
@@ -31,7 +31,8 @@ import { STATES, createStateMachine, createStore, sanitizeSettings } from './sta
 import { DemoGps, GpsService, queryPermission } from './gps.js';
 import { createGeocoder } from './geocode.js';
 import { ProgressSmoother, RouteTracker, fetchRoute, nextManeuver, prepareRoute, remaining } from './routing.js';
-import { describeStep } from './instructions.js';
+import { describeStep, isTurn } from './instructions.js';
+import { realtimeTheme } from './sun.js';
 import {
   ConstantCurveSource,
   RouteCurveSource,
@@ -78,7 +79,7 @@ const app = {
   attract: { source: new SyntheticCurveSource(), position: 0 },
   nav: null, // see startNavigation()
   pending: null, // destination being confirmed: { destination, prepared, status }
-  demoRoute: null, // prepared demo route (Copenhagen)
+  demoRoute: null, // prepared demo route (Odense)
 
   brakeUntil: 0,
   wobblePhase: 0,
@@ -96,7 +97,19 @@ const app = {
   crashed: false,
   rafId: 0,
   updateReady: false,
+
+  themeKey: '', // the palette on screen (realtime: changes with the sun)
+  themeCheckAt: 0,
+  // Test aid: ?clock=2026-06-21T21:30 runs the app's clock from that time
+  // (only the realtime sky uses it).
+  clockOffset: clockOffsetFromUrl(),
 };
+
+function clockOffsetFromUrl() {
+  const m = /[?&]clock=([^&]+)/.exec(location.search);
+  const t = m ? Date.parse(decodeURIComponent(m[1])) : NaN;
+  return Number.isFinite(t) ? t - Date.now() : 0;
+}
 
 // ===========================================================================
 // Screens and their buttons
@@ -149,7 +162,18 @@ const screens = new Screens({
 // ===========================================================================
 
 function applyTheme(name) {
-  const theme = THEMES[name] || THEMES.sunset;
+  let theme = THEMES[name] || THEMES.sunset;
+  let key = THEMES[name] ? name : 'sunset';
+  let sun = null;
+  if (theme.realtime) {
+    // Colours and sun from the real sun where the car is.
+    const where = sunPlace();
+    const rt = realtimeTheme(new Date(Date.now() + app.clockOffset), where.lat, where.lon);
+    ({ key, theme, sun } = rt);
+  }
+  renderer.setSun(sun);
+  if (key === app.themeKey) return;
+  app.themeKey = key;
   const root = document.documentElement.style;
   root.setProperty('--accent', theme.accent);
   root.setProperty('--text', theme.text);
@@ -158,9 +182,16 @@ function applyTheme(name) {
   root.setProperty('--sky-mid', theme.sky[1]);
   root.setProperty('--sky-bottom', theme.sky[2]);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.themeColor);
-  renderer.setTheme(name, theme);
+  renderer.setTheme(key, theme);
   hud.setTheme(theme);
   screens.setAccent(theme.accent);
+}
+
+/** Where we are, for the realtime sky: GPS, else the car in the world, else the demo start. */
+function sunPlace() {
+  if (app.fix) return app.fix;
+  if (world && world.proj && pose.ready) return world.proj.toLatLon(pose.x, pose.y);
+  return DEMO.start;
 }
 
 function changeSetting(key, value) {
@@ -170,6 +201,7 @@ function changeSetting(key, value) {
   if (settings.theme !== before.theme) applyTheme(settings.theme);
   if (settings.demo !== before.demo) switchGpsSource();
   if (settings.camera !== before.camera) renderer.setCamera(settings.camera);
+  if (settings.routeStyle !== before.routeStyle) renderer.setRouteStyle(settings.routeStyle);
   if (machine.current === STATES.SETTINGS) screens.renderSettings(settings);
 }
 
@@ -586,8 +618,17 @@ function tick(dt, now) {
   const wobble = Math.sin(app.wobblePhase) * amp;
   const braking = now < app.brakeUntil;
 
-  renderer.draw({ pose, legacy: { position, source, goalSegment } }, { wobble, braking }, dt);
+  const arrow = app.nav && !app.nav.offRoute && world && world.path && world.prepared === app.nav.prepared
+    ? turnArrow(app.nav.prepared, position)
+    : null;
+  renderer.draw({ pose, arrow, legacy: { position, source, goalSegment } }, { wobble, braking }, dt);
   hud.update(buildHudModel(state, position, now));
+
+  // The realtime sky follows the sun: check now and then.
+  if (settings.theme === 'realtime' && now - app.themeCheckAt > 15000) {
+    app.themeCheckAt = now;
+    applyTheme('realtime');
+  }
 
   // --- frame rate bookkeeping, once a second ---
   app.fpsFrames++;
@@ -624,6 +665,24 @@ function freePose(now, dt) {
   }
   pose.free(p.x, p.y, heading, dt, world.roads);
   return { lat: fix.lat, lon: fix.lon, along: null };
+}
+
+/**
+ * The next real turn within ARROW.showWithin metres, as a floating arrow
+ * over its junction: { x, y, icon } in world metres, or null.
+ */
+function turnArrow(prepared, along) {
+  const { steps, stepAlong } = prepared;
+  for (let s = 1; s < steps.length; s++) {
+    if (stepAlong[s] <= along + 1) continue;
+    if (stepAlong[s] - along > ARROW.showWithin) return null;
+    const step = steps[s];
+    if (step.type === 'arrive') return null;
+    if (!isTurn(step)) continue; // a new street name is not a turn
+    const p = world.path.pointAt(stepAlong[s]);
+    return { x: p.x, y: p.y, icon: describeStep(step).icon };
+  }
+  return null;
 }
 
 function buildHudModel(state, position, now) {
@@ -783,6 +842,7 @@ async function boot() {
   setupInput();
   applyTheme(settings.theme);
   renderer.setCamera(settings.camera);
+  renderer.setRouteStyle(settings.routeStyle);
   startWorld();
   registerServiceWorker();
 

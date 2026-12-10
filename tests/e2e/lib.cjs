@@ -109,18 +109,19 @@ function syntheticCity(query) {
 /**
  * Opens the app. Options:
  *   demo        start in demo mode (default true)
- *   route       'valby' | 'roskilde' : which recorded OSRM answer to serve
+ *   route       'short' (Odense, 4.7 km) | 'long' (Odense to Nyborg, 34 km): recorded OSRM answer
  *   geolocation {lat, lon} : grant GPS and put the fake device here
  *   sw          keep the service worker (default false: adds ?nosw)
  *   overpass    'city' (made-up street grid) | 'fail' (HTTP 504)
  *   args        extra Chromium flags (e.g. ['--disable-webgl'])
+ *   dpr         device pixel ratio (default 1; a typical Android phone is 2.625)
  */
-async function openApp({ demo = true, route = 'valby', geolocation = null, sw = false, query = '', overpass = 'city', args = [] } = {}) {
+async function openApp({ demo = true, route = 'short', geolocation = null, sw = false, query = '', overpass = 'city', args = [], dpr = 1 } = {}) {
   const { server, base } = await startServer();
   const browser = await chromium.launch({ args });
   const context = await browser.newContext({
     viewport: { width: 914, height: 411 },
-    deviceScaleFactor: 1,
+    deviceScaleFactor: dpr,
     hasTouch: true,
     isMobile: true,
     ...(geolocation ? { geolocation: { latitude: geolocation.lat, longitude: geolocation.lon, accuracy: 8 }, permissions: ['geolocation'] } : {}),
@@ -139,7 +140,7 @@ async function openApp({ demo = true, route = 'valby', geolocation = null, sw = 
   await context.route('https://photon.komoot.io/**', (r) => {
     calls.search++;
     const q = new URL(r.request().url()).searchParams.get('q') || '';
-    const name = /roskilde/i.test(q) ? 'photon-roskilde.json' : 'photon-valby.json';
+    const name = /nyborg/i.test(q) ? 'photon-long.json' : 'photon-short.json';
     r.fulfill({ status: 200, contentType: 'application/json', body: fixture(name) });
   });
   const overpassMock = (r) => {

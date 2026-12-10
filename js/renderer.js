@@ -51,6 +51,7 @@ export class Renderer {
     }
     this.preset = CAMERA.presets.medium;
     this.presetName = 'medium';
+    this.routeStyle = 'line';
     this.resolutionStep = 0;
     this.carScale = 0;
     this.carDpr = 1;
@@ -69,6 +70,17 @@ export class Renderer {
     } else {
       this.road.setTheme(name, theme);
     }
+  }
+
+  /** The real sun for the realtime theme ({ elevation, azimuth }) or null. */
+  setSun(sun) {
+    if (this.mode === 'gl') this.sky.setSun(sun);
+  }
+
+  /** 'line' | 'arrow' | 'both': how the route is shown in the world. */
+  setRouteStyle(style) {
+    this.routeStyle = style;
+    if (this.mode === 'gl') this.world.showStripe = style !== 'arrow';
   }
 
   setCamera(name) {
@@ -112,7 +124,8 @@ export class Renderer {
 
   /**
    * Draws one frame.
-   * @param view  { pose (world/pose.js CarPose), legacy: { position, source, goalSegment } }
+   * @param view  { pose (world/pose.js CarPose), arrow: { x, y, icon } | null,
+   *                legacy: { position, source, goalSegment } }
    * @param car   { wobble (sprite px), braking (bool) }
    * @param dt    seconds since the previous frame
    */
@@ -121,8 +134,10 @@ export class Renderer {
       const pose = view.pose;
       const cam = chaseCamera(pose, this.preset);
       this.world.setCamera(cam, this.preset.fov);
+      this.world.arrow = this.routeStyle !== 'line' ? view.arrow || null : null;
       this.world.draw();
-      this.sky.draw(this.world.horizonY(), pose.heading, dt);
+      const focal = this.scene.height / 2 / Math.tan((this.preset.fov * Math.PI) / 360);
+      this.sky.draw(this.world.horizonY(), pose.heading, dt, focal);
       this.layoutCar(pose);
     } else {
       const { width: W, height: H } = this.scene;

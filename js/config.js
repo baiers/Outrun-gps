@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -146,10 +146,12 @@ export const WORLD = {
 // Chase camera behind the car. Distances in metres, field of view in degrees
 // (vertical). `ahead` is the point on the road the camera looks at.
 export const CAMERA = {
+  // Close behind the car, like Outrun: with 'medium' the car is about a
+  // fifth of the screen width on a phone in landscape.
   presets: {
-    low: { height: 2.1, back: 6.5, ahead: 34, fov: 48 },
-    medium: { height: 4.2, back: 9.5, ahead: 42, fov: 50 },
-    high: { height: 13, back: 21, ahead: 60, fov: 52 },
+    low: { height: 1.75, back: 3.4, ahead: 26, fov: 48 },
+    medium: { height: 2.3, back: 4.0, ahead: 30, fov: 48 },
+    high: { height: 7, back: 10, ahead: 44, fov: 50 },
   },
   near: 0.8,
   far: 900,
@@ -160,6 +162,17 @@ export const CAMERA = {
   headingLag: 0.35,
   // The car sprite is drawn the size of a 405: 1.72 m wide.
   carWidthMetres: 1.72,
+  // Where the car's tyres touch the road on screen: -1 = bottom edge, 0 =
+  // middle. The view is shifted up to put them there.
+  carScreenY: -0.94,
+};
+
+// The floating turn arrow (Indstillinger > Rute: Pil). It hangs over the
+// junction of the next manoeuvre, in the world, and shows the HUD icon.
+export const ARROW = {
+  size: 5.5,          // metres, height and width
+  lift: 2.2,          // metres from the road to its lower edge
+  showWithin: 350,    // metres before the manoeuvre it appears
 };
 
 // ---------------------------------------------------------------------------
@@ -185,12 +198,13 @@ export const RENDER = {
 // Default user settings (stored in localStorage under outrun.settings)
 // ---------------------------------------------------------------------------
 export const DEFAULT_SETTINGS = {
-  theme: 'sunset',   // 'sunset' | 'midnight' | 'vaporwave'
+  theme: 'sunset',   // 'realtime' | 'sunset' | 'midnight' | 'vaporwave'
   units: 'metric',   // 'metric' | 'imperial'
   fps: 30,           // 30 | 60
   showFps: false,
   demo: false,       // simulate GPS instead of using the real one
   camera: 'medium',  // 'low' | 'medium' | 'high'
+  routeStyle: 'line', // 'line' (stripe in your lane) | 'arrow' (arrow over the next turn) | 'both'
 };
 
 // ---------------------------------------------------------------------------
@@ -198,6 +212,13 @@ export const DEFAULT_SETTINGS = {
 // alternating per segment band.
 // ---------------------------------------------------------------------------
 export const THEMES = {
+  // Not a palette of its own: follows the real sun where you are, blending
+  // DAY_THEME, sunset and midnight (js/sun.js). `sky` is only the swatch.
+  realtime: {
+    label: 'Realtid',
+    realtime: true,
+    sky: ['#3a7ad8', '#cc0066', '#000044'],
+  },
   sunset: {
     label: 'Sunset',
     sky: ['#1a0033', '#cc0066', '#ff9933'],
@@ -279,6 +300,34 @@ export const THEMES = {
   },
 };
 
+// Daylight, used by the realtime theme when the sun is up (not in the list).
+export const DAY_THEME = {
+  label: 'Dag',
+  sky: ['#1f5fc8', '#5f9ce8', '#cfe4fa'],
+  sun: '#fff4c4',
+  sunStripe: '#5f9ce8',
+  road: ['#55545c', '#4e4d55'],
+  stripe: ['#ffffff', '#8a8a8a'],
+  rumble: ['#ff3333', '#ffffff'],
+  grass: ['#3fa44a', '#33903e'],
+  decoration: 'palm',
+  accent: '#ffcc00',
+  text: '#ffffff',
+  panel: 'rgba(0, 0, 0, 0.55)',
+  themeColor: '#1f5fc8',
+  world: {
+    style: 'retro',
+    fog: '#bcd6ee',
+    ground: '#5a8c3c', farmland: '#a4a24c', grass: '#4c9c44', wood: '#2e7032',
+    pavement: '#a6a2aa', water: '#3a76c4', footway: '#c0bcc4', cycleway: '#b0606c',
+    curb: '#d4d0d6', road: '#48464f', marking: '#ffffff', route: '#ffcc00',
+    goalLight: '#ffffff', goalDark: '#111111', grid: '#5a8c3c',
+    walls: ['#e6b08a', '#d69878', '#eecca4', '#c6887e'], roof: '#8a4a56',
+    window: '#4a6490', windowLit: '#ffe6a0', litShare: 0,
+    crowns: ['#38883c', '#5aac4a'], trunk: '#6a4630', edges: ['#ffffff', '#ffffff'],
+  },
+};
+
 // localStorage keys (spec section 9.2).
 export const STORAGE_KEYS = {
   settings: 'outrun.settings',
@@ -288,9 +337,9 @@ export const STORAGE_KEYS = {
   geocodeCachePrefix: 'outrun.cache.photon.',
 };
 
-// Demo mode starts here when there is no route (Copenhagen, Rådhuspladsen).
+// Demo mode starts here when there is no route (Odense, Banegården).
 export const DEMO = {
-  start: { lat: 55.6756, lon: 12.5673 },
+  start: { lat: 55.401149, lon: 10.386204 },
   cruiseSpeed: 13.9,  // m/s, 50 km/h
   turnSpeed: 5.5,     // m/s, 20 km/h near turns
   accel: 2.0,         // m/s^2

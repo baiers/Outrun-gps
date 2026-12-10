@@ -4,8 +4,8 @@
  *   NODE_PATH=$(npm root -g) node tests/e2e/run.cjs            all scenarios
  *   NODE_PATH=$(npm root -g) node tests/e2e/run.cjs journey    one scenario
  *
- * Scenarios: journey, realgps, offline, lifecycle, crash, world, mapfail,
- * nogl. The 30 minute soak test is separate (soak.cjs). Routing and search
+ * Scenarios: journey, realgps, offline, lifecycle, crash, world, display,
+ * mapfail, nogl. The 30 minute soak test is separate (soak.cjs). Routing and search
  * answers are recorded fixtures and map data comes from the seeded demo
  * world or a made-up city (lib.cjs), so the tests never call public servers.
  */
@@ -24,7 +24,7 @@ const scenarios = {
       assert(await page.isVisible('#btn-set-destination'), 'home shows SÆT DESTINATION');
       assert((await page.textContent('#hud-badges')).includes('DEMO'), 'DEMO badge');
 
-      await startTrip(page, 'Valby Langgade');
+      await startTrip(page, 'Fruens Bøge');
       await sleep(4000);
       assert(await page.isVisible('#hud-instr'), 'instruction visible');
       assert((await page.textContent('#hud-dist-value')).trim().length > 0, 'distance shown');
@@ -52,7 +52,7 @@ const scenarios = {
       // History
       await page.click('#btn-set-destination');
       await page.waitForSelector('#search-results .result');
-      assert((await page.textContent('#search-results')).includes('Valby Langgade'), 'destination in history');
+      assert((await page.textContent('#search-results')).includes('Fruens Bøge'), 'destination in history');
       await page.click('#btn-search-back');
 
       // Settings persist across a restart
@@ -74,13 +74,13 @@ const scenarios = {
 
   /** Real GPS (emulated): permission, snapping, GPS loss for 60 s, off-route reroute. */
   async realgps() {
-    const pts = routePoints('valby', 12); // one point per second at 12 m/s
+    const pts = routePoints('short', 12); // one point per second at 12 m/s
     const t = await openApp({ demo: false, geolocation: pts[0] });
     const { page, context } = t;
     const move = (p) => context.setGeolocation({ latitude: p.lat, longitude: p.lon, accuracy: 8 });
     try {
       await waitForState(page, 'HOME');
-      await startTrip(page, 'Valby Langgade');
+      await startTrip(page, 'Fruens Bøge');
       for (let i = 1; i <= 20; i++) {
         await move(pts[i]);
         await sleep(1000);
@@ -130,7 +130,7 @@ const scenarios = {
       await page.reload(); // now controlled by the service worker
       await waitForState(page, 'HOME');
       assert(await page.evaluate(() => !!navigator.serviceWorker.controller), 'service worker in control');
-      await startTrip(page, 'Valby Langgade');
+      await startTrip(page, 'Fruens Bøge');
 
       await context.setOffline(true);
       const start = await page.evaluate(() => window.__outrun.app.smoother.position);
@@ -158,7 +158,7 @@ const scenarios = {
     const { page, context } = t;
     try {
       await waitForState(page, 'HOME');
-      await startTrip(page, 'Valby Langgade');
+      await startTrip(page, 'Fruens Bøge');
       await sleep(3000);
       const cdp = await context.newCDPSession(page);
       await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
@@ -181,7 +181,7 @@ const scenarios = {
 
   /** The 3D world: seeded tiles, right lane, streaming, camera setting, GPU context loss. */
   async world() {
-    const t = await openApp({ demo: true, route: 'roskilde' });
+    const t = await openApp({ demo: true, route: 'long' });
     const { page } = t;
     const look = () => page.evaluate(() => {
       const o = window.__outrun;
@@ -201,7 +201,7 @@ const scenarios = {
       assert(w.mode === 'gl', 'WebGL renderer in use');
       assert(w.loaded > 0 && w.here, `seeded demo tiles under the car (${w.loaded})`);
 
-      await startTrip(page, 'Roskilde');
+      await startTrip(page, 'Nyborg');
       await sleep(4000);
       w = await look();
       assert(w.offset > 1, `car keeps to the right (${w.offset.toFixed(2)} m)`);
@@ -266,13 +266,57 @@ const scenarios = {
     }
   },
 
+  /** Settings: turn arrow instead of the stripe, and the realtime sky at a set clock. */
+  async display() {
+    const t = await openApp({ demo: true, query: 'clock=2026-06-21T23:30:00Z' });
+    const { page } = t;
+    const look = () => page.evaluate(() => {
+      const o = window.__outrun;
+      return { themeKey: o.app.themeKey, stripe: o.renderer.world.showStripe, arrow: o.renderer.world.arrow, sun: o.renderer.sky.sun };
+    });
+    try {
+      await waitForState(page, 'HOME');
+      await page.click('#hud-gear');
+      await waitForState(page, 'SETTINGS');
+      await page.click('#set-route button[data-value="arrow"]');
+      await page.click('#set-theme button[data-value="realtime"]');
+      await page.click('#btn-settings-back');
+      let v = await look();
+      assert(v.themeKey.startsWith('realtime:midnight'), `night sky at 01:30 (${v.themeKey})`);
+      assert(v.sun && v.sun.elevation < 0, 'sun below the horizon');
+      assert(v.stripe === false, 'no stripe in arrow mode');
+
+      await startTrip(page, 'Fruens Bøge');
+      await page.waitForFunction(() => !!window.__outrun.renderer.world.arrow, null, { timeout: 10000 });
+      v = await look();
+      assert(v.arrow.icon === 'left', `arrow for the first turn (${v.arrow.icon})`);
+
+      // Back to the stripe: the arrow goes away.
+      await page.mouse.click(457, 250);
+      await sleep(300);
+      await page.click('#btn-nav-settings');
+      await waitForState(page, 'SETTINGS');
+      await page.click('#set-route button[data-value="line"]');
+      await page.click('#btn-settings-back');
+      await waitForState(page, 'NAVIGATING');
+      await sleep(500);
+      v = await look();
+      assert(v.stripe === true && v.arrow === null, 'stripe back, arrow gone');
+      const s = await page.evaluate(() => window.__outrun.settings);
+      assert(s.theme === 'realtime' && s.routeStyle === 'line', 'settings saved');
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+    } finally {
+      await t.close();
+    }
+  },
+
   /** The map server keeps failing: the trip goes on with the route road only. */
   async mapfail() {
-    const t = await openApp({ demo: true, route: 'roskilde', overpass: 'fail' });
+    const t = await openApp({ demo: true, route: 'long', overpass: 'fail' });
     const { page } = t;
     try {
       await waitForState(page, 'HOME');
-      await startTrip(page, 'Roskilde');
+      await startTrip(page, 'Nyborg');
       await page.evaluate(() => {
         const g = window.__outrun.app.gps;
         g.along = 9000;
@@ -298,7 +342,7 @@ const scenarios = {
     try {
       await waitForState(page, 'HOME');
       assert(await page.evaluate(() => window.__outrun.renderer.mode === 'legacy'), 'legacy renderer');
-      await startTrip(page, 'Valby Langgade');
+      await startTrip(page, 'Fruens Bøge');
       await sleep(3000);
       assert(await page.isVisible('#hud-instr'), 'instruction visible');
       assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
@@ -313,7 +357,7 @@ const scenarios = {
     const { page } = t;
     try {
       await waitForState(page, 'HOME');
-      await startTrip(page, 'Valby Langgade');
+      await startTrip(page, 'Fruens Bøge');
       await page.evaluate(() => {
         window.__outrun.app.smoother.step = () => {
           throw new Error('Testfejl');

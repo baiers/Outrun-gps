@@ -1,5 +1,5 @@
 /*
- * Soak test: drives a 35 km demo trip (Copenhagen to Roskilde) for a long
+ * Soak test: drives a 34 km demo trip (Odense to Nyborg) for a long
  * time with the CPU slowed down 4x (a rough stand-in for a mid-range phone
  * such as a Galaxy A52) and checks that nothing crashes, the frame rate
  * holds and memory does not keep growing.
@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   const minutes = Number(process.argv[2] || 30);
   const fps = Number(process.argv[3] || 30);
-  const t = await openApp({ demo: true, route: 'roskilde' });
+  const t = await openApp({ demo: true, route: 'long' });
   const { page, context } = t;
   try {
     await waitForState(page, 'HOME');
@@ -27,7 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await cdp.send('Performance.enable');
-    await startTrip(page, 'Roskilde Domkirke');
+    await startTrip(page, 'Nyborg');
 
     const heap = async () => {
       await cdp.send('HeapProfiler.collectGarbage').catch(() => {});
