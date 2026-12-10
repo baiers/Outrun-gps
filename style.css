@@ -126,7 +126,7 @@ input {
   align-items: center;
   gap: 12px;
   padding: 10px 14px 10px 10px;
-  max-width: min(52vw, 520px);
+  max-width: min(50vw, 520px);
   min-height: 92px;
 }
 
@@ -255,10 +255,12 @@ input {
 
 .hud-badges {
   position: absolute;
-  top: var(--pad-t);
-  left: 50%;
-  transform: translateX(-50%);
+  /* Under the ETA panel / gear button in the top-right corner. */
+  top: calc(var(--pad-t) + 84px);
+  right: var(--pad-r);
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
 }
 

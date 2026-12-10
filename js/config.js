@@ -198,7 +198,7 @@ export const STORAGE_KEYS = {
 
 // Demo mode starts here when there is no route (Copenhagen, Rådhuspladsen).
 export const DEMO = {
-  start: { lat: 55.6759, lon: 12.5694 },
+  start: { lat: 55.6756, lon: 12.5673 },
   cruiseSpeed: 13.9,  // m/s, 50 km/h
   turnSpeed: 5.5,     // m/s, 20 km/h near turns
   accel: 2.0,         // m/s^2
