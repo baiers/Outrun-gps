@@ -27,7 +27,7 @@ import { RoadRenderer } from './road.js';
 import { SkyRenderer } from './sky.js';
 import { WorldGL } from './world/gl.js';
 import { chaseCamera, rightOf } from './world/pose.js';
-import { drawPeugeot, SPRITE_HEIGHT, SPRITE_WIDTH } from './peugeot.js';
+import { DUST_MARGIN, drawPeugeot, SPRITE_HEIGHT, SPRITE_WIDTH } from './peugeot.js';
 import { log } from './utils.js';
 
 // The sprite's body (bumper) is 92 of its 96 pixels wide.
@@ -117,9 +117,11 @@ export class Renderer {
     if (carScale === this.carScale && dpr === this.carDpr) return;
     this.carScale = carScale;
     this.carDpr = dpr;
-    this.carCanvas.width = SPRITE_WIDTH * carScale;
+    // Wider than the sprite by DUST_MARGIN on each side, for the dust.
+    const w = SPRITE_WIDTH + 2 * DUST_MARGIN;
+    this.carCanvas.width = w * carScale;
     this.carCanvas.height = SPRITE_HEIGHT * carScale;
-    this.carCanvas.style.width = `${(SPRITE_WIDTH * carScale) / dpr}px`;
+    this.carCanvas.style.width = `${(w * carScale) / dpr}px`;
     this.carCanvas.style.height = `${(SPRITE_HEIGHT * carScale) / dpr}px`;
     this.lastBraking = null; // force a redraw (frame key)
   }
@@ -128,7 +130,7 @@ export class Renderer {
    * Draws one frame.
    * @param view  { pose (world/pose.js CarPose), arrow: { x, y, icon } | null,
    *                legacy: { position, source, goalSegment } }
-   * @param car   { braking (bool), roll, tread, bounce, slide (sprite px) }
+   * @param car   { braking (bool), roll, tread, bounce, dust, slide (sprite px) }
    *              from carmotion.js
    * @param dt    seconds since the previous frame
    */
@@ -148,11 +150,11 @@ export class Renderer {
     }
 
     // The sprite is only redrawn when its frame changes (carmotion.js).
-    const frame = { roll: car.roll || 0, tread: car.tread || 0, bounce: car.bounce || 0 };
-    const frameKey = `${car.braking ? 1 : 0}${frame.roll}${frame.tread}${frame.bounce}`;
+    const frame = { roll: car.roll || 0, tread: car.tread || 0, bounce: car.bounce || 0, dust: car.dust || 0 };
+    const frameKey = `${car.braking ? 1 : 0}${frame.roll}${frame.tread}${frame.bounce}${frame.dust}`;
     if (frameKey !== this.lastBraking) {
       this.carCtx.clearRect(0, 0, this.carCanvas.width, this.carCanvas.height);
-      drawPeugeot(this.carCtx, 0, 0, this.carScale, 0, car.braking, frame);
+      drawPeugeot(this.carCtx, DUST_MARGIN * this.carScale, 0, this.carScale, 0, car.braking, frame);
       this.lastBraking = frameKey;
     }
     // The swing out of a corner, in whole sprite pixels for the retro feel.

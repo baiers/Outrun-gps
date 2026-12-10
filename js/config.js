@@ -219,6 +219,10 @@ export const CAR_MOTION = {
   bumpEvery: 2.6,       // metres per road cell that may hold a bump
   bumpSpeed: 30,        // m/s at which bumpMax is reached
   bumpMax: 0.45,        // share of cells with a bump at speed
+  // Dust from the rear tyres when the car leans hard in a corner.
+  dustLean: 0.8,        // lean (0..1) from which it kicks up dust
+  dustSpeed: 5.5,       // m/s (about 20 km/h) from which it kicks up dust
+  dustRate: 10,         // puff animation frames per second
 };
 
 // ---------------------------------------------------------------------------

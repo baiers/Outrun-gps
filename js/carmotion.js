@@ -8,6 +8,7 @@
  *           (the tyres stay on the ground)
  *   roll    in a corner the body leans out of the bend, 0 to 2 pixels
  *   slide   and the whole car swings a little towards the outside
+ *   dust    and in a hard corner the rear tyres kick up puffs of dust
  *
  * Everything is worked out from the speed and from how fast the heading
  * turns (the sideways force you feel in a bend), so it follows the real
@@ -33,6 +34,7 @@ export class CarMotion {
     this.tread = 0;
     this.travel = 0;
     this.slide = 0;
+    this.dustTime = 0;
   }
 
   /**
@@ -40,7 +42,8 @@ export class CarMotion {
    * @param speed    metres per second
    * @param heading  degrees (0 = north, clockwise) or null when unknown
    * @returns { roll (-2..2, + = roof to the right), tread (0/1),
-   *            bounce (0/1), slide (sprite pixels, + = right) }
+   *            bounce (0/1), slide (sprite pixels, + = right),
+   *            dust (0 = none, 1..3 = puff animation frame) }
    */
   step(dt, speed, heading) {
     const v = Math.max(0, speed || 0);
@@ -70,7 +73,12 @@ export class CarMotion {
     const chance = clamp(v / CAR_MOTION.bumpSpeed, 0, CAR_MOTION.bumpMax);
     const bounce = v > 1 && inCell < 0.45 && bumpHash(cell) < chance ? 1 : 0;
 
+    const drifting = v > CAR_MOTION.dustSpeed && Math.abs(this.lean) > CAR_MOTION.dustLean;
+    this.dustTime = drifting ? this.dustTime + dt : 0;
+    const dust = drifting ? 1 + (Math.floor(this.dustTime * CAR_MOTION.dustRate) % 3) : 0;
+
     return {
+      dust,
       roll: -Math.round(this.lean * 2) || 0, // || 0: no minus zero
       tread: Math.floor(this.tread) % 2,
       bounce,

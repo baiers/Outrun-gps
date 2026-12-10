@@ -253,4 +253,39 @@ export function drawPeugeot(ctx, x, y, scale, wobbleOffset = 0, braking = false,
   }
 
   ctx.drawImage(img, dx, dy, SPRITE_WIDTH * scale, SPRITE_HEIGHT * scale);
+  if (frame.dust) drawDust(ctx, dx, dy, scale, frame.dust);
+}
+
+// Room on each side of the car (sprite pixels) for the dust to billow out:
+// the car canvas is this much wider than the sprite on both sides.
+export const DUST_MARGIN = 12;
+
+// Dust puffs at the rear tyres, three animation frames: [x, y, radius] in
+// sprite pixels for the left tyre (x may be negative, into the margin); the
+// right tyre is mirrored. They grow and drift outwards and upwards.
+const DUST = [
+  [[8, 70, 4], [1, 69, 3]],
+  [[7, 68, 5], [-2, 67, 4], [13, 71, 3]],
+  [[5, 66, 6], [-6, 64, 5], [12, 70, 4], [-1, 71, 3]],
+];
+
+/** Puffs of dust kicked up by the rear tyres (frame 1..3). */
+export function drawDust(ctx, dx, dy, scale, frame) {
+  const puffs = DUST[(frame - 1) % DUST.length];
+  for (const mirror of [false, true]) {
+    for (const [px, py, r] of puffs) {
+      const cx = mirror ? SPRITE_WIDTH - px : px;
+      // Pixel discs: light on top, a darker rim at the bottom.
+      for (let y = -r; y <= r; y++) {
+        const half = Math.round(Math.sqrt(Math.max(0, r * r - y * y)));
+        if (!half) continue;
+        const row = py + y;
+        if (row >= SPRITE_HEIGHT) continue;
+        ctx.fillStyle = y > r / 2 ? 'rgba(170, 166, 160, 0.85)' : 'rgba(236, 232, 226, 0.9)';
+        const x0 = Math.max(-DUST_MARGIN, cx - half);
+        const x1 = Math.min(SPRITE_WIDTH + DUST_MARGIN, cx + half);
+        ctx.fillRect(dx + x0 * scale, dy + row * scale, (x1 - x0) * scale, scale);
+      }
+    }
+  }
 }

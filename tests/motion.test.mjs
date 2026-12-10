@@ -159,3 +159,15 @@ test('cloudShape: flat bottom, two tones, cached', async () => {
   assert.ok(bottom < a.height, 'room under the flat bottom');
   assert.notDeepEqual(cloudShape(120, 4).runs, a.runs, 'another seed, another cloud');
 });
+
+test('CarMotion: dust only in a hard corner at speed', () => {
+  const straight = drive(new CarMotion(), 2, 20, 0).frames;
+  assert.ok(straight.every((f) => f.dust === 0), 'no dust on a straight');
+  const crawl = drive(new CarMotion(), 2, 3, 40).frames;
+  assert.ok(crawl.every((f) => f.dust === 0), 'no dust when crawling round a corner');
+  const corner = drive(new CarMotion(), 2, 8, 40).frames;
+  const puffs = corner.filter((f) => f.dust > 0);
+  assert.ok(puffs.length > 10, `dust in a hard corner (${puffs.length})`);
+  assert.ok(puffs.every((f) => f.dust >= 1 && f.dust <= 3));
+  assert.ok(new Set(puffs.map((f) => f.dust)).size === 3, 'the puffs animate');
+});
