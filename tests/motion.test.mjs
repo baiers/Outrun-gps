@@ -225,7 +225,7 @@ test('turnRows: turn frames show the flank on the side the car turns to', () => 
   const plate = 52;
   const shift = turnShift(2);
   assert.ok(shift < 0);
-  const plateCols = [35, 61]; // B...B: the number plate
+  const plateCols = [39, 65]; // B...B: the number plate
   assert.equal(
     turnRows(PEUGEOT_ROWS, 2)[plate].slice(TURN_PAD + shift + plateCols[0], TURN_PAD + shift + plateCols[1]),
     PEUGEOT_ROWS[plate].slice(...plateCols),
@@ -233,4 +233,25 @@ test('turnRows: turn frames show the flank on the side the car turns to', () => 
   );
   assert.equal(turnShift(-2), -shift);
   assert.ok(edges(turnRows(PEUGEOT_ROWS, -2)).left < edges(straight).left + 1, 'left turn shows the left flank');
+});
+
+test('the car flares out towards the bottom, tyres inside the body', () => {
+  const span = (y) => {
+    const r = PEUGEOT_ROWS[y];
+    const a = r.search(/[^.]/);
+    let b = r.length - 1;
+    while (r[b] === '.') b--;
+    return { a, b, w: b - a + 1 };
+  };
+  const roof = span(1);
+  const boot = span(25);
+  const lights = span(35);
+  const bumper = span(45);
+  assert.ok(roof.w < boot.w && boot.w < lights.w && lights.w < bumper.w, 'wider towards the bottom');
+  assert.ok(bumper.w - boot.w >= 10, `bumper ${bumper.w} vs boot ${boot.w}`);
+  const mirrors = span(19);
+  assert.ok(bumper.w > mirrors.w, 'the bumper reaches past the mirrors');
+  const tyres = span(66);
+  assert.ok(tyres.a >= span(52).a && tyres.b <= span(52).b, 'tyres under the body');
+  assert.equal(PEUGEOT_ROWS[66][Math.floor(SPRITE_WIDTH / 2)], '.', 'a gap between the tyres');
 });

@@ -30,7 +30,10 @@ import { chaseCamera, rightOf } from './world/pose.js';
 import { DUST_MARGIN, drawPeugeot, SPRITE_HEIGHT, SPRITE_WIDTH } from './peugeot.js';
 import { log } from './utils.js';
 
-// The sprite's body (bumper) is 92 of its 96 pixels wide.
+// Sprite pixels that make the 405's 1.72 m. This was the bumper width
+// before the lower body was flared out arcade style (peugeot.js); it stays
+// the reference so the car keeps its size, and the flared bumper is a
+// little wider than the real car.
 const SPRITE_BODY = 92;
 
 export class Renderer {
