@@ -41,9 +41,11 @@ const scenarios = {
       assert(!(await page.isVisible('#btn-stop')), 'STOP hides after 5 s');
 
       // Jump the demo car close to the end and expect the arrival screen.
+      // setPath (not a bare along change) so the GPS glitch filter does not
+      // hold the jump back for its 30 s window.
       await page.evaluate(() => {
         const a = window.__outrun.app;
-        a.gps.along = a.nav.prepared.length - 70;
+        a.gps.setPath(a.gps.path, a.nav.prepared.length - 70, false);
       });
       await waitForState(page, 'ARRIVED', 30000);
       assert(await page.isVisible('#screen-arrived'), 'arrival screen');
@@ -146,6 +148,8 @@ const scenarios = {
       // Restart while offline: app loads from cache and resumes the trip.
       await page.reload();
       await waitForState(page, 'NAVIGATING', 15000);
+      // The HUD follows the state on the next frames.
+      await page.waitForSelector('#hud-instr', { state: 'visible', timeout: 5000 }).catch(() => {});
       assert(await page.isVisible('#hud-instr'), 'instruction after offline restart');
       await context.setOffline(false);
       assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
