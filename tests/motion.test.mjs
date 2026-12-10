@@ -174,6 +174,22 @@ test('CarMotion: dust only in a hard corner at speed', () => {
   assert.ok(new Set(puffs.map((f) => f.dust)).size === 3, 'the puffs animate');
 });
 
+test('CarMotion: on a route the car drifts into a corner before it turns', () => {
+  // 20 km/h on a straight, with a right-hand corner coming up.
+  const m = new CarMotion();
+  let out = null;
+  for (let t = 0; t < 0.6; t += DT) out = m.step(DT, 5.5, 0, 4);
+  assert.equal(out.turn, 2, 'already showing the right flank');
+  assert.ok(out.dust > 0, 'and kicking up dust');
+  // Without a route nothing happens until the heading turns.
+  const free = drive(new CarMotion(), 0.6, 5.5, 0).last;
+  assert.equal(free.turn, 0);
+  // A gentle bend ahead does not beat a sharp corner the car is in.
+  const sharp = new CarMotion();
+  for (let t = 0, h = 0; t < 1; t += DT, h += 60 * DT) out = sharp.step(DT, 7, h, -0.5);
+  assert.equal(out.turn, 2, 'the corner it is in wins');
+});
+
 test('stepLevel only changes frame once clearly past the halfway mark', () => {
   assert.equal(stepLevel(0, 0.6, 0.15), 0, 'just past half: stay');
   assert.equal(stepLevel(0, 0.7, 0.15), 1, 'clearly past: next frame');

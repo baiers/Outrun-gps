@@ -615,7 +615,8 @@ function tick(dt, now) {
   if (world) world.update(now, focus, app.online);
 
   // --- the car: rolling tyres, bumps, leaning in corners ---
-  const motion = carMotion.step(dt, speed, world && pose.ready ? pose.heading : null);
+  const placed = world && pose.ready;
+  const motion = carMotion.step(dt, speed, placed ? pose.heading : null, placed ? pose.cornerAhead : null);
   const braking = now < app.brakeUntil;
 
   const arrow = app.nav && !app.nav.offRoute && world && world.path && world.prepared === app.nav.prepared

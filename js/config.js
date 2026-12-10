@@ -236,11 +236,14 @@ export const CAR_MOTION = {
   bumpMax: 0.45,        // share of cells with a bump at speed
   // Dust from the rear tyres when the car leans hard in a corner.
   dustLean: 0.8,        // lean (0..1) from which it kicks up dust
-  dustSpeed: 5.5,       // m/s (about 20 km/h) from which it kicks up dust
+  dustSpeed: 4.5,       // m/s (about 16 km/h) from which it kicks up dust
   dustRate: 10,         // puff animation frames per second
   // How far past the halfway mark the lean must go before the car turns
   // to the next frame (or back), so the frames do not flick.
   levelHysteresis: 0.15,
+  // On a route the car leans into a corner this many seconds before it
+  // gets there (world/pose.js cornerForce), so it drifts round it.
+  cornerLead: 0.4,
 };
 
 // ---------------------------------------------------------------------------

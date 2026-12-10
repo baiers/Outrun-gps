@@ -12,7 +12,7 @@ import {
 } from '../js/world/osm.js';
 import { makeProjection, polylineNormals, FloatList, building, buildTileMesh, MAT } from '../js/world/mesh.js';
 import { RoutePath, laneOffset, pairKey, buildRouteMesh } from '../js/world/route.js';
-import { CarPose, RoadIndex, chaseCamera, forwardOf, rightOf } from '../js/world/pose.js';
+import { CarPose, RoadIndex, chaseCamera, cornerForce, forwardOf, rightOf } from '../js/world/pose.js';
 import { readJson } from './helpers.mjs';
 
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b}`);
@@ -457,7 +457,8 @@ test('free driving never reverses on noisy GPS', () => {
   const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
   let last = null;
   let lastV = null;
-  let maxChange = 0;
+  let maxUp = 0;
+  let maxDown = 0;
   // 40 s north at 12 m/s, fixes every second with +-3 m noise both ways,
   // predicted forward between fixes like app.js freePose does.
   for (let sec = 0; sec < 40; sec++) {
@@ -466,12 +467,66 @@ test('free driving never reverses on noisy GPS', () => {
     for (let i = 0; i < 30; i++) {
       pose.free(fx, fy + (12 * i) / 30, 0, 1 / 30, idx, 12);
       if (last != null) assert.ok(pose.y >= last - 1e-9, `reversed at ${sec}s frame ${i}`);
-      if (lastV != null) maxChange = Math.max(maxChange, Math.abs(pose.v - lastV));
+      if (lastV != null) {
+        maxUp = Math.max(maxUp, (pose.v - lastV) * 30);
+        maxDown = Math.max(maxDown, (lastV - pose.v) * 30);
+      }
       last = pose.y;
       lastV = pose.v;
     }
   }
-  assert.ok(maxChange * 30 < 5, `speed jerk ${maxChange}`);
-  assert.ok(Math.abs(pose.y - 480) < 8, `kept up: ${pose.y}`);
+  // No harder than a car accelerates or brakes.
+  assert.ok(maxUp <= 4.01 && maxDown <= 8.01, `accel ${maxUp.toFixed(2)}, brake ${maxDown.toFixed(2)} m/s^2`);
+  // Keeps up, a steady 3 m plus half a second (9 m) behind the guess.
+  assert.ok(Math.abs(pose.y - (480 - 9)) < 3, `kept up: ${pose.y}`);
   near(pose.x, 10 + 1.625, 0.05, 'stays in its lane');
+});
+
+test('free driving follows the road round a corner', () => {
+  // North along x = 0 to a junction at y = 100, then east. GPS at 1 Hz.
+  const idx = new RoadIndex();
+  idx.add('a', new Float32Array([0, 0, 0, 100, 7, 3.5, 0, 100, 200, 100, 7, 3.5]));
+  const truth = (d) => (d <= 100 ? { x: 0, y: d, h: 0 } : { x: d - 100, y: 100, h: 90 });
+  // Between fixes the GPS position is guessed straight on, past the corner:
+  // the car must neither follow that guess far nor drive back from it.
+  for (const v of [6, 10]) {
+    const pose = new CarPose();
+    let worst = 0;
+    let prev = null;
+    for (let t = 0; t < 30; t += 1 / 30) {
+      const fix = truth(Math.floor(t) * v);
+      const f = forwardOf(fix.h);
+      const age = t - Math.floor(t);
+      pose.free(fix.x + f.x * v * age, fix.y + f.y * v * age, fix.h, 1 / 30, idx, v);
+      // Distance from the car's centre to the two roads.
+      const off = Math.min(Math.abs(pose.cx) + Math.max(0, pose.cy - 100), Math.abs(pose.cy - 100) + Math.max(0, -pose.cx));
+      worst = Math.max(worst, off);
+      // Never moves backwards relative to where the car faces.
+      if (prev) {
+        const fw = forwardOf(pose.heading);
+        const moved = (pose.cx - prev.x) * fw.x + (pose.cy - prev.y) * fw.y;
+        assert.ok(moved >= -1e-3, `${v} m/s: drove back at ${t.toFixed(2)} s`);
+      }
+      prev = { x: pose.cx, y: pose.cy };
+    }
+    assert.ok(worst < 1.5, `${v} m/s: left the road by ${worst.toFixed(2)} m`);
+    assert.ok(pose.cx > 60 && Math.abs(pose.cy - 100) < 0.5, `${v} m/s: drove on east`);
+  }
+});
+
+test('cornerForce: how hard the corner just ahead on the route pushes', () => {
+  // North to a corner at 100 m, then east (right) or west (left).
+  const corner = (side) => ({
+    pointAt: (a) => (a <= 100 ? { x: 0, y: a } : { x: side * (a - 100), y: 100 }),
+  });
+  const right = corner(1);
+  const left = corner(-1);
+  assert.equal(cornerForce(right, 40, 5.5), 0, 'nothing on the straight');
+  assert.ok(cornerForce(right, 97, 5.5) > 3, 'a right corner just ahead');
+  assert.ok(cornerForce(left, 97, 5.5) < -3, 'a left corner just ahead');
+  assert.equal(cornerForce(right, 110, 5.5), 0, 'nothing once past it');
+  assert.equal(cornerForce(right, 97, 0), 0, 'nothing standing still');
+  // It looks further ahead the faster the car goes.
+  assert.equal(cornerForce(right, 93, 5.5), 0);
+  assert.ok(cornerForce(right, 93, 14) > 3);
 });

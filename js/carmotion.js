@@ -15,6 +15,9 @@
  * Everything is worked out from the speed and from how fast the heading
  * turns (the sideways force you feel in a bend), so it follows the real
  * road: a roundabout at 30 km/h leans harder than a long sweep at 80.
+ * On a route the app also says how hard the coming corner will push
+ * (world/pose.js cornerForce): the car then throws itself into the corner
+ * a moment early and drifts round it, instead of reacting once it turns.
  *
  * Pure logic, no drawing: peugeot.js draws the frame, renderer.js places it.
  */
@@ -44,12 +47,14 @@ export class CarMotion {
    * Advances by `dt` seconds.
    * @param speed    metres per second
    * @param heading  degrees (0 = north, clockwise) or null when unknown
+   * @param ahead    sideways force (m/s^2, + = right) of the corner just
+   *                 ahead on the route, or null without a route
    * @returns { turn (-2..2, + = turning right, the right flank shows),
    *            roll (-2..2, + = roof to the right), tread (0/1),
    *            bounce (0/1), slide (sprite pixels, + = right),
    *            dust (0 = none, 1..3 = puff animation frame) }
    */
-  step(dt, speed, heading) {
+  step(dt, speed, heading, ahead = null) {
     const v = Math.max(0, speed || 0);
     if (dt > 0) {
       let rate = 0;
@@ -60,8 +65,10 @@ export class CarMotion {
     }
     this.prevHeading = heading;
 
-    // Sideways force in a bend: speed times turn rate (m/s^2).
-    const lateral = v * this.yawRate;
+    // Sideways force in a bend: speed times turn rate (m/s^2), or the
+    // force of the corner just ahead when that is stronger.
+    let lateral = v * this.yawRate;
+    if (Number.isFinite(ahead) && Math.abs(ahead) > Math.abs(lateral)) lateral = ahead;
     const target = clamp(lateral / CAR_MOTION.lateralFull, -1, 1);
     this.lean = approach(this.lean, target, CAR_MOTION.leanRate, dt);
     this.slide = -this.lean * CAR_MOTION.slidePixels;

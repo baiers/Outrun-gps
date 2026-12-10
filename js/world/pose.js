@@ -13,8 +13,7 @@
  * into the right lane of the nearest road that runs the same way.
  */
 
-import { CAMERA, NAV } from '../config.js';
-import { followSpeed } from '../routing.js';
+import { CAMERA, CAR_MOTION, NAV } from '../config.js';
 import { approach, wrapDeg } from '../utils.js';
 import { laneOffset } from './route.js';
 
@@ -35,7 +34,13 @@ export class CarPose {
     this.cy = null;
     this.v = 0;
     this.lastAlong = null;
-    this.freeTarget = null;
+    // On a route: the corner coming up (see cornerForce), else null.
+    this.cornerAhead = null;
+    // Free driving: the points the (snapped) GPS position has passed
+    // through, ahead of the car. The car drives along them.
+    this.trail = [];
+    this.rawX = null;
+    this.rawY = null;
   }
 
   /** Puts the car on the route. */
@@ -59,16 +64,22 @@ export class CarPose {
     this.lastAlong = along;
     this.cx = p.x;
     this.cy = p.y;
-    this.freeTarget = this.heading;
+    this.trail = [];
+    // The route says where the road turns: CarMotion leans into a corner
+    // a moment before the car gets there, so it drifts round it.
+    this.cornerAhead = cornerForce(path, along, this.v);
   }
 
   /**
    * Free driving. `x, y` the predicted GPS position (world metres), heading
    * in degrees or null when unknown, `roads` an optional RoadIndex to snap
    * to, `speed` the GPS speed in m/s.
-   * Like ProgressSmoother on a route, the car never jumps or reverses
-   * because of GPS noise: it drives along its heading, a little faster or
-   * slower to close the gap, and eases sideways onto the road.
+   *
+   * The car drives along the trail the GPS position leaves on the road
+   * (snapped to the map, so it follows the road round corners), at a
+   * smoothed speed. The trail only ever grows forwards, so GPS noise that
+   * puts a fix a few metres back does not make the car reverse or jerk,
+   * and a standing car does not creep. Only a really big jump is jumped.
    */
   free(x, y, heading, dt, roads = null, speed = 0) {
     let hx = x;
@@ -81,41 +92,187 @@ export class CarPose {
       hy = snap.y;
       target = snap.heading;
       offset = laneOffset(snap.width, snap.laneW);
+    } else {
+      // Raw GPS (no map here): smooth it before it becomes the trail.
+      this.rawX = this.rawX == null ? hx : approach(this.rawX, hx, FREE_RAW_RATE, dt);
+      this.rawY = this.rawY == null ? hy : approach(this.rawY, hy, FREE_RAW_RATE, dt);
+      hx = this.rawX;
+      hy = this.rawY;
+    }
+    if (snap) {
+      this.rawX = null;
+      this.rawY = null;
     }
     this.lastAlong = null;
-    if (!this.ready || this.cx == null) {
-      this.heading = this.ready ? this.heading : target;
-      this.freeTarget = this.heading;
-      this.offset = this.ready ? this.offset : offset;
+    this.cornerAhead = null; // no route: no idea where the road goes
+
+    const jump = this.cx == null || Math.hypot(hx - this.cx, hy - this.cy) > NAV.followJump;
+    if (!this.ready || jump) {
+      if (!this.ready) {
+        this.heading = target;
+        this.offset = offset;
+      }
       this.cx = hx;
       this.cy = hy;
       this.v = speed;
+      this.trail = [];
       this.ready = true;
     } else {
-      this.freeTarget = easeAngle(this.freeTarget ?? target, target, dt, FREE_HEADING_PRE_LAG);
-      this.heading = easeAngle(this.heading, this.freeTarget, dt);
-      this.offset = approach(this.offset, offset, 1.6, dt);
-      const ex = hx - this.cx;
-      const ey = hy - this.cy;
-      if (Math.hypot(ex, ey) > NAV.followJump) {
-        this.cx = hx;
-        this.cy = hy;
-        this.v = speed;
-      } else {
-        const f = forwardOf(this.heading);
-        const r = rightOf(this.heading);
-        this.v = approach(this.v, followSpeed(speed, ex * f.x + ey * f.y), NAV.followSpeedLag, dt);
-        // Sideways the car eases onto the road, no faster than a lane change.
-        const maxSide = FREE_MAX_SIDE_SPEED * dt;
-        const side = Math.max(-maxSide, Math.min(maxSide, (ex * r.x + ey * r.y) * Math.min(1, dt * 3)));
-        this.cx += f.x * this.v * dt + r.x * side;
-        this.cy += f.y * this.v * dt + r.y * side;
+      // The trail grows when the GPS position has moved on along its road;
+      // not while the GPS says we stand still (noise would creep us on).
+      // Only along the road: a point off to the side (the GPS now snaps to
+      // the road next to the one we were put on) is not driven to across;
+      // the car eases over sideways instead, below.
+      const tail = this.trail.length ? this.trail[this.trail.length - 1] : { x: this.cx, y: this.cy };
+      const f = forwardOf(target);
+      const tx = hx - tail.x;
+      const ty = hy - tail.y;
+      const moved = tx * f.x + ty * f.y;
+      const alongRoad = moved > Math.hypot(tx, ty) * FREE_TRAIL_MAX_COS;
+      if (moved > FREE_TRAIL_STEP && alongRoad && speed >= 1) this.extendTrail(hx, hy);
+
+      // Speed: keep a short, steady distance behind the head of the trail.
+      // With no trail ahead (GPS noise put the last fix behind the car) the
+      // gap is how far the GPS position is ahead along its road: negative,
+      // so the car eases off instead of stopping dead.
+      let remaining = 0;
+      let px = this.cx;
+      let py = this.cy;
+      for (const p of this.trail) {
+        remaining += Math.hypot(p.x - px, p.y - py);
+        px = p.x;
+        py = p.y;
       }
+      if (!this.trail.length) remaining = (hx - this.cx) * f.x + (hy - this.cy) * f.y;
+      // The gap grows with speed: between fixes the GPS position is only
+      // a guess straight on, and the car should not follow it past a corner.
+      const gap = FREE_TRAIL_GAP + speed * FREE_GAP_TIME;
+      const wanted = Math.max(0, speed + (remaining - gap) * FREE_TRAIL_GAIN);
+      // No faster changes than a car manages: a GPS fix landing a few
+      // metres ahead must not jolt the car forward.
+      const dv = approach(this.v, wanted, NAV.followSpeedLag, dt) - this.v;
+      this.v = Math.max(0, this.v + Math.max(-FREE_MAX_BRAKE * dt, Math.min(FREE_MAX_ACCEL * dt, dv)));
+
+      // Drive along the trail, and on along the road past its end.
+      let step = this.v * dt;
+      while (step > 0) {
+        if (!this.trail.length) {
+          this.cx += f.x * step;
+          this.cy += f.y * step;
+          break;
+        }
+        const p = this.trail[0];
+        const d = Math.hypot(p.x - this.cx, p.y - this.cy);
+        if (d <= step) {
+          this.cx = p.x;
+          this.cy = p.y;
+          step -= d;
+          this.trail.shift();
+        } else {
+          this.cx += ((p.x - this.cx) / d) * step;
+          this.cy += ((p.y - this.cy) / d) * step;
+          step = 0;
+        }
+      }
+
+      // Sideways onto the GPS's road line, when the car already runs along
+      // that road (in a corner the trail does the turning); never with a
+      // part backwards from where the car faces.
+      const r = rightOf(target);
+      if (Math.abs(wrapDeg(this.heading - target)) < 50) {
+        const side = (hx - this.cx) * r.x + (hy - this.cy) * r.y;
+        const k = Math.min(1, dt * (snap ? FREE_SIDE_RATE : FREE_RAW_RATE));
+        let sx = r.x * side * k;
+        let sy = r.y * side * k;
+        const fc = forwardOf(this.heading);
+        const back = Math.min(0, sx * fc.x + sy * fc.y);
+        sx -= fc.x * back;
+        sy -= fc.y * back;
+        this.cx += sx;
+        this.cy += sy;
+        for (const p of this.trail) {
+          p.x += sx;
+          p.y += sy;
+        }
+      }
+
+      // Face where the trail goes a few metres ahead (round a corner the
+      // car starts turning just before it), else along the road.
+      const look = Math.max(FREE_LOOK_MIN, this.v * FREE_LOOK_TIME);
+      const ahead = trailPoint(this.trail, this.cx, this.cy, look);
+      const want = ahead ? (Math.atan2(ahead.x - this.cx, ahead.y - this.cy) * 180) / Math.PI : target;
+      // No faster than a car can turn at this speed (hardly at all when
+      // standing): a sharp kink in the trail becomes a quick sweep.
+      const maxTurn = Math.max(FREE_YAW_MIN, this.v * FREE_YAW_PER_MS) * dt;
+      const eased = wrapDeg(easeAngle(this.heading, want, dt) - this.heading);
+      this.heading = wrapDeg(this.heading + Math.max(-maxTurn, Math.min(maxTurn, eased)));
+      this.offset = approach(this.offset, offset, 1.6, dt);
     }
     const r = rightOf(this.heading);
     this.x = this.cx + r.x * this.offset;
     this.y = this.cy + r.y * this.offset;
   }
+
+  /**
+   * Adds a point to the free-driving trail. The GPS position between fixes
+   * is a guess straight on; when the next fix shows the road turned off
+   * earlier, the guessed points past the turn would lead the car on and
+   * then back. Those points are dropped, and when the car itself is already
+   * past the new point it gets none: it eases over onto the new road.
+   */
+  extendTrail(x, y) {
+    const t = this.trail;
+    while (t.length) {
+      const tail = t[t.length - 1];
+      const prev = t.length > 1 ? t[t.length - 2] : { x: this.cx, y: this.cy };
+      if ((x - tail.x) * (tail.x - prev.x) + (y - tail.y) * (tail.y - prev.y) >= 0) break;
+      t.pop();
+    }
+    if (!t.length) {
+      const f = forwardOf(this.heading);
+      if ((x - this.cx) * f.x + (y - this.cy) * f.y <= 0) return;
+    }
+    t.push({ x, y });
+  }
+}
+
+/**
+ * The sideways force (m/s^2, + = a right turn) the car will feel where it
+ * is in CAR_MOTION.cornerLead seconds on `path` (a RoutePath): its speed
+ * squared times how sharply the route bends there.
+ */
+export function cornerForce(path, along, v) {
+  if (!(v > 1)) return 0;
+  const at = along + v * CAR_MOTION.cornerLead;
+  const a = path.pointAt(at - CORNER_SPAN / 2);
+  const b = path.pointAt(at);
+  const c = path.pointAt(at + CORNER_SPAN / 2);
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 0.5 || Math.hypot(c.x - b.x, c.y - b.y) < 0.5) return 0; // route end
+  const turn = wrapDeg(Math.atan2(c.x - b.x, c.y - b.y) * RAD - Math.atan2(b.x - a.x, b.y - a.y) * RAD);
+  return (v * v * turn) / RAD / CORNER_SPAN;
+}
+
+const RAD = 180 / Math.PI;
+
+// cornerForce measures the bend over this many metres.
+const CORNER_SPAN = 6;
+
+/**
+ * The point `dist` metres along `trail` from (x, y), or null when the trail
+ * is shorter than that.
+ */
+function trailPoint(trail, x, y, dist) {
+  let px = x;
+  let py = y;
+  let left = dist;
+  for (const p of trail) {
+    const d = Math.hypot(p.x - px, p.y - py);
+    if (d >= left) return { x: px + ((p.x - px) / d) * left, y: py + ((p.y - py) / d) * left };
+    left -= d;
+    px = p.x;
+    py = p.y;
+  }
+  return null; // not that much trail yet
 }
 
 /** Unit vector to the right of a heading. */
@@ -134,13 +291,32 @@ function easeAngle(current, target, dt, lag = CAMERA.headingLag) {
   return wrapDeg(current + d * (1 - Math.exp(-dt / lag)));
 }
 
-// Free driving follows the heading of the road piece under the car, which
-// changes in steps at every bend of the OSM line. A second, short ease in
-// front of the usual one lets each turn start and end softly instead of
-// with a jolt.
-const FREE_HEADING_PRE_LAG = 0.25;
-// m/s: how fast free driving may pull the car sideways onto its road.
-const FREE_MAX_SIDE_SPEED = 2.5;
+// Free driving (CarPose.free):
+// a new trail point once the GPS position is this far on (metres), and
+// only if it lies along the road: at most about 60 degrees off it,
+const FREE_TRAIL_STEP = 0.3;
+const FREE_TRAIL_MAX_COS = 0.5;
+// the car keeps FREE_TRAIL_GAP metres plus FREE_GAP_TIME seconds of
+// driving behind the trail's head and closes a different gap at
+// FREE_TRAIL_GAIN m/s per metre,
+const FREE_TRAIL_GAP = 3;
+const FREE_GAP_TIME = 0.5;
+const FREE_TRAIL_GAIN = 0.5;
+// it faces the trail this far ahead: at least FREE_LOOK_MIN metres, else
+// the distance driven in FREE_LOOK_TIME seconds,
+const FREE_LOOK_MIN = 3;
+const FREE_LOOK_TIME = 0.5;
+// it turns at most FREE_YAW_PER_MS degrees per second per m/s of speed
+// (90 deg/s at 20 km/h), and at least FREE_YAW_MIN deg/s,
+const FREE_YAW_PER_MS = 16;
+const FREE_YAW_MIN = 15;
+// a car off its road line eases over at this rate (1/s),
+const FREE_SIDE_RATE = 2;
+// it speeds up and slows down at most this hard (m/s^2),
+const FREE_MAX_ACCEL = 4;
+const FREE_MAX_BRAKE = 8;
+// and raw GPS (no map to snap to) is smoothed at this rate (1/s).
+const FREE_RAW_RATE = 1.5;
 
 /** The chase camera for a car pose and a preset from CAMERA.presets. */
 export function chaseCamera(pose, preset) {
