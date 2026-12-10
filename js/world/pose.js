@@ -112,6 +112,7 @@ export function chaseCamera(pose, preset) {
     lookY: pose.y + f.y * preset.ahead,
     lookZ: 0,
     back: preset.back,
+    carY: preset.carY ?? CAMERA.carScreenY,
   };
 }
 

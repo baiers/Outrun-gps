@@ -203,6 +203,7 @@ function changeSetting(key, value) {
   if (settings.demo !== before.demo) switchGpsSource();
   if (settings.camera !== before.camera) renderer.setCamera(settings.camera);
   if (settings.routeStyle !== before.routeStyle) renderer.setRouteStyle(settings.routeStyle);
+  if (settings.curbs !== before.curbs) renderer.setCurbStyle(settings.curbs);
   if (machine.current === STATES.SETTINGS) screens.renderSettings(settings);
 }
 
@@ -842,6 +843,7 @@ async function boot() {
   applyTheme(settings.theme);
   renderer.setCamera(settings.camera);
   renderer.setRouteStyle(settings.routeStyle);
+  renderer.setCurbStyle(settings.curbs);
   startWorld();
   registerServiceWorker();
 

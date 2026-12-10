@@ -90,6 +90,7 @@ export function sanitizeSettings(raw) {
   s.demo = s.demo === true;
   if (!['low', 'medium', 'high', 'arcade'].includes(s.camera)) s.camera = DEFAULT_SETTINGS.camera;
   if (!['line', 'arrow', 'both'].includes(s.routeStyle)) s.routeStyle = DEFAULT_SETTINGS.routeStyle;
+  if (!['arcade', 'plain'].includes(s.curbs)) s.curbs = DEFAULT_SETTINGS.curbs;
   // Drop unknown keys so old versions do not leave junk behind.
   return Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((k) => [k, s[k]]));
 }

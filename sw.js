@@ -16,7 +16,7 @@
  * (or right away when no trip is running).
  */
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const CACHE = `outrun-v${VERSION}`;
 
 // Every file the app needs, relative to this file.

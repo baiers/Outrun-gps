@@ -79,6 +79,11 @@ export class Renderer {
     if (this.mode === 'gl') this.sky.setSun(sun);
   }
 
+  /** 'arcade' (red and white) | 'plain': how the curbs look. */
+  setCurbStyle(style) {
+    if (this.mode === 'gl') this.world.setCurbStyle(style);
+  }
+
   /** 'line' | 'arrow' | 'both': how the route is shown in the world. */
   setRouteStyle(style) {
     this.routeStyle = style;

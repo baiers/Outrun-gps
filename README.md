@@ -2,7 +2,7 @@
 
 A turn-by-turn car navigator drawn as a 16-bit, Outrun-style racer, with a white Peugeot 405 seen from behind. The world around you is real: roads with their real shape, width and number of lanes, buildings at their real places and heights, and trees where OpenStreetMap has them, all in chunky low resolution pixels. The car keeps to the right-hand lane. It is a Progressive Web App (PWA): plain HTML, JavaScript, WebGL and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
 
-Version 1.3.0. Primary platform: Chrome on Android 10+, landscape.
+Version 1.3.1. Primary platform: Chrome on Android 10+, landscape.
 
 ## Install on your phone (Android, Chrome)
 
@@ -37,9 +37,10 @@ Settings → Demo → Til. A simulated car drives a recorded route in Odense (Ba
 
 ### Settings
 
-* **Tema:** Realtid, Sunset, Midnight, Vaporwave. **Realtid** follows the real sun where you are: night, dawn, daylight and sunset colours blend by the sun's height, and the sun stands at its true compass direction and height, so you only see it when you drive towards it (and buildings can hide a low sun). Sunset and Midnight are fixed retro palettes with the classic sun always ahead; Vaporwave is a neon grid world.
-* **Kamera:** Lav, Mellem (default, the car is about a fifth of the screen width), Høj (overview) or Arkade (lower camera and a longer lens: the horizon sits in the middle of the screen with clouds and hills above it, like the arcade racers; the car keeps its size and the road still shows above its roof).
-* **Rute:** Streg (a thin stripe in your lane), Pil (a pixel arrow floating over the junction of the next turn, visible from about 350 m, pointing the way to turn) or Begge.
+* **Tema:** Realtid (default), Sunset, Midnight, Vaporwave. **Realtid** follows the real sun where you are: night, dawn, daylight and sunset colours blend by the sun's height, and the sun stands at its true compass direction and height, so you only see it when you drive towards it (and buildings can hide a low sun). Sunset and Midnight are fixed retro palettes with the classic sun always ahead; Vaporwave is a neon grid world.
+* **Kamera:** Lav, Mellem (default, the car is about a fifth of the screen width), Høj (overview) or Arkade (the proportions of the arcade racers, measured on the original: about two thirds of the screen is sky, clouds and hills, the car sits at the very bottom and fills about a fifth of the screen height, and the road shows as a strip above its roof; the price is that the first 40 m of road straight ahead hide behind the car).
+* **Rute:** Streg (default, a thin stripe in your lane), Pil (a pixel arrow floating over the junction of the next turn, visible from about 350 m, pointing the way to turn) or Begge.
+* **Kantsten:** Rød/hvid (default, the curbs alternate red and white every 3 m like a race track) or Normal (plain grey curbs). Vaporwave keeps its neon curbs either way.
 * Units (km or miles), frame rate (30 or 60 fps; 30 is the default to save battery and heat), FPS counter, demo mode, clear cache (search cache, map data and destination history). About shows version, credits and the OpenStreetMap attribution.
 
 ## Hosting
@@ -71,7 +72,7 @@ Map data © OpenStreetMap contributors, ODbL. The attribution and a "fix the map
 * **Map data:** `js/world/worker.js` (a Web Worker, so the screen never stutters) downloads OpenStreetMap data in fixed tiles of 0.005° x 0.008° (about 550 x 500 m) from Overpass: the tiles along the route corridor (250 m each side, 2.5 km ahead) or within 650 m when you drive without a route. `js/world/osm.js` turns it into roads (class, lanes, lanes per direction, one way, width, layer), buildings (footprints with courtyards; height from `height`, else `building:levels` x 3 m, else a default by building type and footprint, which is what most Danish buildings get), areas (parks, water, woods, grass) and trees (mapped trees, plus sparse pixel trees inside woods and parks that have none mapped).
 * **3D:** `js/world/mesh.js` builds road surfaces, curbs, lane markings (centre line, dashed lane lines, edge lines on motorways), extruded buildings and tree billboards; `js/world/gl.js` draws them with WebGL at about 270 pixels tall and scales up with hard pixel edges. That is the 16-bit look and it is cheap to draw. If the frame rate drops below 28 fps for 3 seconds the resolution steps down to 0.75x, then 0.5x. The world is flat (no elevation data).
 * **Right lane:** OSRM returns the OSM node ids along the route, so each route segment is matched exactly to its OSM way and its lanes and width. The car drives in the centre of the rightmost lane in its direction (a two-lane street: 1.6 m right of the centre line; a one lane one-way street: the middle). Lane changes are eased over a second or two. Which real lane you are in cannot be known from phone GPS.
-* **Camera and car:** a chase camera follows the car (Lav, Mellem, Høj, Arkade). The car sprite is sized from the 3D projection of a 1.72 m wide 405, so it matches the world, and the picture is shifted so the car stands at the bottom of the screen.
+* **Camera and car:** a chase camera follows the car (Lav, Mellem, Høj, Arkade). The car sprite is sized from the 3D projection of a 1.72 m wide 405, so it matches the world, and the picture is shifted so the car stands at the bottom of the screen. The Arkade preset (camera 2.0 m up, 8 m behind, 44° lens, car at the very bottom edge) is tuned so the horizon, car size and road strip match frames measured from the arcade original.
 * **Arcade feel (1.3):** `js/carmotion.js` turns speed and the rate of turning into sprite frames: the tyres roll (two tread frames, faster with speed), the body sinks a pixel over bumps while the tyres stay on the road, and in a bend the body leans out and the car swings a little to the outside (harder in a tight city corner than in a long motorway sweep); in a hard corner above about 20 km/h the rear tyres kick up puffs of dust. Roads and curbs carry their distance along the road to the GPU, so the asphalt gets alternating light and dark bands and the curbs alternate colours (red and white by day and at sunset) every 3 m. Both are fixed to the road, so they rush towards you like in the arcade racers, and fade out in the distance where they would only flicker. The HUD floats over the scene without boxes (black outlined text) with a segment speed bar, and the sky has pixel clouds and a band of distant hills at fixed compass directions.
 * **Realtime sky:** `js/sun.js` computes the sun's elevation and compass direction from the clock and your position (NOAA formulas, accurate to a fraction of a degree) and blends the palettes; `js/sky.js` draws the sky and sun on a canvas behind the 3D world.
 * Without WebGL the app falls back to the classic pseudo-3D road (`js/road.js`).
@@ -145,7 +146,7 @@ The browser tests need Playwright with Chromium installed globally (it is not a 
 | `offline` | 60 s offline during a trip, then a restart without internet (served by the service worker, trip resumed) |
 | `lifecycle` | page frozen for 20 s like Android in the background, then resumed; reload resumes the trip |
 | `crash` | an error in the main loop shows the crash screen; Genstart resumes the trip |
-| `world` | WebGL world: demo map under the car, right lane, route matched to OSM ways, tiles stream when driving out of the demo area, camera setting, GPU context loss and restore |
+| `world` | WebGL world: demo map under the car, right lane, route matched to OSM ways, tiles stream when driving out of the demo area, camera setting, Arkade framing (horizon, car size and road above the roof), Kantsten setting, GPU context loss and restore |
 | `display` | Rute: Pil shows the arrow for the next turn and hides the stripe; Realtid gives a night sky at night |
 | `mapfail` | the map server keeps failing: INGEN KORTDATA, the trip goes on |
 | `nogl` | no WebGL: the classic road takes over |
@@ -203,7 +204,8 @@ Verified here = by the automated tests in a headless Chromium. On device = needs
 New in 1.3:
 
 * Does it feel faster? Watch the curbs and asphalt bands, the rolling tyres and the car leaning in roundabouts and corners.
-* Settings → Kamera → Arkade: more sky, the horizon in the middle. Can you still see where the road goes?
+* Settings → Kamera → Arkade: two thirds sky, the car at the bottom edge. Can you still see where the road goes in a city turn?
+* Settings → Kantsten → Normal: grey curbs instead of red and white.
 * Is the HUD text readable without the dark boxes, also against a bright sky in the sun?
 
 New in 1.1 and 1.2:

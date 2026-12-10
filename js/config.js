@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.3.1';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -159,12 +159,16 @@ export const CAMERA = {
     low: { height: 1.75, back: 3.4, ahead: 26, fov: 48 },
     medium: { height: 2.3, back: 4.0, ahead: 30, fov: 48 },
     high: { height: 7, back: 10, ahead: 44, fov: 50 },
-    // Lower and further back with a longer lens: the horizon drops to the
-    // middle of the screen and the car keeps its size. More sky, like the
-    // arcade racers, and the road still shows above the roof. (With the car
-    // a fifth of the width, the horizon height depends only on the camera
-    // height: 1.85 m puts it in the middle, 2.3 m at about a third.)
-    arcade: { height: 1.85, back: 6, ahead: 50, fov: 36 },
+    // Arcade proportions, measured on the original arcade racers: the
+    // horizon two thirds down the screen (two thirds sky), the car about a
+    // fifth of the screen HEIGHT with its tyres at the bottom edge, and a
+    // band of road visible between its roof and the horizon. A 405 is
+    // taller for its width than an arcade sports car, so matching the
+    // height makes it about an eighth of the width on a phone.
+    // (The car's on-screen size follows back and fov; with the car's size
+    // fixed, the horizon height depends only on the camera height.)
+    // carY: where the tyres touch the road (overrides carScreenY).
+    arcade: { height: 2.0, back: 8, ahead: 60, fov: 44, carY: -0.96 },
   },
   near: 0.8,
   far: 900,
@@ -176,7 +180,7 @@ export const CAMERA = {
   // The car sprite is drawn the size of a 405: 1.72 m wide.
   carWidthMetres: 1.72,
   // Where the car's tyres touch the road on screen: -1 = bottom edge, 0 =
-  // middle. The view is shifted up to put them there.
+  // middle. The view is shifted to put them there. A preset may set carY.
   carScreenY: -0.94,
 };
 
@@ -229,13 +233,14 @@ export const CAR_MOTION = {
 // Default user settings (stored in localStorage under outrun.settings)
 // ---------------------------------------------------------------------------
 export const DEFAULT_SETTINGS = {
-  theme: 'sunset',   // 'realtime' | 'sunset' | 'midnight' | 'vaporwave'
+  theme: 'realtime', // 'realtime' | 'sunset' | 'midnight' | 'vaporwave'
   units: 'metric',   // 'metric' | 'imperial'
   fps: 30,           // 30 | 60
   showFps: false,
   demo: false,       // simulate GPS instead of using the real one
   camera: 'medium',  // 'low' | 'medium' | 'high' | 'arcade'
   routeStyle: 'line', // 'line' (stripe in your lane) | 'arrow' (arrow over the next turn) | 'both'
+  curbs: 'arcade',   // 'arcade' (red and white bands) | 'plain' (grey curb stones)
 };
 
 // ---------------------------------------------------------------------------
@@ -270,12 +275,13 @@ export const THEMES = {
     // The 3D world (js/world/gl.js). 'retro': painted city; 'neon': grid and glow.
     // curb/curbAlt alternate along the road edges and every other band of
     // asphalt is roadBand lighter (WORLD.bandLength): the arcade speed cue.
+    // curbPlain: the curb with Indstillinger > Kantsten > Normal.
     world: {
       style: 'retro',
       fog: '#ff8a4a',
       ground: '#4f6e34', farmland: '#7f8a3e', grass: '#3d8a36', wood: '#2c6430',
       pavement: '#8c8492', water: '#2f5aa8', footway: '#9e98a2', cycleway: '#8e4a5e',
-      curb: '#e4dee4', curbAlt: '#e0405a', roadBand: 0.28,
+      curb: '#e4dee4', curbAlt: '#e0405a', curbPlain: '#b4aeb6', roadBand: 0.28,
       road: '#3a3842', marking: '#f4f0f0', route: '#ffcc00',
       goalLight: '#ffffff', goalDark: '#111111', grid: '#4f6e34',
       walls: ['#d9906a', '#c87a5a', '#e0b080', '#b86a6a'], roof: '#6a3448',
@@ -304,7 +310,7 @@ export const THEMES = {
       fog: '#000044',
       ground: '#08141f', farmland: '#0e1c22', grass: '#0c2626', wood: '#071c1c',
       pavement: '#252838', water: '#06143a', footway: '#2c3044', cycleway: '#2c2240',
-      curb: '#4a4e68', curbAlt: '#2a56c8', roadBand: 0.45,
+      curb: '#4a4e68', curbAlt: '#2a56c8', curbPlain: '#3c4058', roadBand: 0.45,
       road: '#161622', marking: '#c8c8ff', route: '#00ffff',
       goalLight: '#e0e0ff', goalDark: '#000011', grid: '#08141f',
       walls: ['#28304c', '#222a44', '#30304a', '#263048'], roof: '#141a2c',
@@ -333,7 +339,7 @@ export const THEMES = {
       fog: '#5a0a6a',
       ground: '#12001c', farmland: '#1a0026', grass: '#1a0030', wood: '#140028',
       pavement: '#22002e', water: '#001a3a', footway: '#2a0038', cycleway: '#2a0038',
-      curb: '#ff00ff', curbAlt: '#00ffff', roadBand: 0.5,
+      curb: '#ff00ff', curbAlt: '#00ffff', curbPlain: '#ff00ff', roadBand: 0.5,
       road: '#1c0026', marking: '#00ffff', route: '#00ffcc',
       goalLight: '#ffffff', goalDark: '#ff00ff', grid: '#7a2a9a',
       walls: ['#1a0026', '#1a0030', '#200028', '#160022'], roof: '#24003a',
@@ -366,7 +372,7 @@ export const DAY_THEME = {
     fog: '#b8dcf8',
     ground: '#5a8c3c', farmland: '#a4a24c', grass: '#4c9c44', wood: '#2e7032',
     pavement: '#a6a2aa', water: '#3a76c4', footway: '#c0bcc4', cycleway: '#b0606c',
-    curb: '#eeecf0', curbAlt: '#d83c3c', roadBand: 0.26,
+    curb: '#eeecf0', curbAlt: '#d83c3c', curbPlain: '#d4d0d6', roadBand: 0.26,
     road: '#48464f', marking: '#ffffff', route: '#ffcc00',
     goalLight: '#ffffff', goalDark: '#111111', grid: '#5a8c3c',
     walls: ['#e6b08a', '#d69878', '#eecca4', '#c6887e'], roof: '#8a4a56',

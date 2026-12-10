@@ -28,6 +28,20 @@ test('settings are sanitised', () => {
   assert.deepEqual(s, { ...DEFAULT_SETTINGS, units: 'imperial', demo: true });
 });
 
+test('camera, route and curb settings only take known values', () => {
+  assert.equal(DEFAULT_SETTINGS.theme, 'realtime', 'Realtid is the default theme');
+  assert.equal(DEFAULT_SETTINGS.routeStyle, 'line', 'Streg is the default route style');
+  assert.equal(DEFAULT_SETTINGS.curbs, 'arcade', 'red and white curbs by default');
+  const ok = sanitizeSettings({ camera: 'arcade', routeStyle: 'both', curbs: 'plain' });
+  assert.equal(ok.camera, 'arcade');
+  assert.equal(ok.routeStyle, 'both');
+  assert.equal(ok.curbs, 'plain');
+  const bad = sanitizeSettings({ camera: 'drone', routeStyle: 'zigzag', curbs: 'gold' });
+  assert.equal(bad.camera, DEFAULT_SETTINGS.camera);
+  assert.equal(bad.routeStyle, DEFAULT_SETTINGS.routeStyle);
+  assert.equal(bad.curbs, DEFAULT_SETTINGS.curbs);
+});
+
 test('settings survive a restart', () => {
   const backend = memoryStorage();
   createStore(createStorage(backend)).saveSettings({ ...DEFAULT_SETTINGS, theme: 'midnight', fps: 60 });

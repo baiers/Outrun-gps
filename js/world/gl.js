@@ -317,6 +317,7 @@ export class WorldGL {
     this.tiles = new Map(); // key -> { origin, buffers }
     this.route = null; // { origin, buffers } for the route road
     this.showStripe = true; // the half transparent stripe in your lane
+    this.curbStyle = 'arcade'; // 'arcade' (red and white) | 'plain'
     this.arrow = null; // { x, y, icon } floating turn arrow, or null
     this.lost = false;
     this.onRestored = null;
@@ -418,6 +419,21 @@ export class WorldGL {
     return tex;
   }
 
+  /**
+   * 'arcade': curbs in alternating bands of curb and curbAlt (red and
+   * white); 'plain': grey curb stones, only a faint joint every band.
+   */
+  setCurbStyle(style) {
+    this.curbStyle = style === 'plain' ? 'plain' : 'arcade';
+    if (this.theme) this.setTheme(this.theme);
+  }
+
+  curbAltColor(world) {
+    const rgb = (hex) => hexToRgb(hex).map((v) => v / 255);
+    if (this.curbStyle === 'plain') return rgb(world.curbPlain || world.curb).map((v) => v * 0.86);
+    return rgb(world.curbAlt || world.curb);
+  }
+
   /** Theme colours from config.js THEMES[x].world. */
   setTheme(world) {
     this.theme = world;
@@ -432,7 +448,7 @@ export class WorldGL {
     put(MAT.water, world.water);
     put(MAT.footway, world.footway);
     put(MAT.cycleway, world.cycleway);
-    put(MAT.curb, world.curb);
+    put(MAT.curb, this.curbStyle === 'plain' ? world.curbPlain || world.curb : world.curb);
     put(MAT.road, world.road);
     put(MAT.marking, world.marking);
     put(MAT.route, world.route);
@@ -452,7 +468,7 @@ export class WorldGL {
       crown1: rgb(world.crowns[1]),
       trunk: rgb(world.trunk),
       route: rgb(world.route),
-      curbAlt: rgb(world.curbAlt || world.curb),
+      curbAlt: this.curbAltColor(world),
       roadBand: world.roadBand || 0,
       litShare: world.litShare,
       neon: world.style === 'neon' ? 1 : 0,
@@ -523,7 +539,7 @@ export class WorldGL {
       const pitch = Math.atan2(cam.z - cam.lookZ, Math.hypot(cam.lookX - cam.x, cam.lookY - cam.y));
       const below = Math.atan2(cam.z, cam.back) - pitch;
       const ndc = -Math.tan(below) / Math.tan((fov * Math.PI) / 360);
-      shift = CAMERA.carScreenY - ndc;
+      shift = (cam.carY ?? CAMERA.carScreenY) - ndc;
     }
     this.proj = perspective(fov, W / H, CAMERA.near, CAMERA.far, shift);
     const dx = cam.lookX - cam.x;

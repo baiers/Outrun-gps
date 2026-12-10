@@ -245,6 +245,30 @@ const scenarios = {
       await waitForState(page, 'HOME');
       assert(await page.evaluate(() => window.__outrun.renderer.presetName === 'low'), 'camera preset kept');
 
+      // Arkade: arcade proportions (two thirds sky, the car a fifth of the
+      // screen height at the bottom, road visible above its roof).
+      await page.click('#hud-gear');
+      await waitForState(page, 'SETTINGS');
+      await page.click('#set-camera button[data-value="arcade"]');
+      await page.click('#set-curbs button[data-value="plain"]');
+      await page.click('#btn-settings-back');
+      await sleep(800);
+      const frame = await page.evaluate(() => {
+        const r = window.__outrun.renderer;
+        const car = document.getElementById('car').getBoundingClientRect();
+        return {
+          horizon: r.world.horizonY() / r.scene.height,
+          carTop: car.top / innerHeight,
+          carBottom: car.bottom / innerHeight,
+          curbs: r.world.curbStyle,
+        };
+      });
+      assert(frame.horizon > 0.62 && frame.horizon < 0.72, `arcade horizon two thirds down (${frame.horizon})`);
+      assert(frame.carBottom > 0.95, `car at the bottom (${frame.carBottom})`);
+      assert(frame.carTop - frame.horizon > 0.05, `road visible above the roof (${frame.carTop} vs ${frame.horizon})`);
+      assert(frame.carBottom - frame.carTop < 0.26, `car about a fifth of the height (${frame.carBottom - frame.carTop})`);
+      assert(frame.curbs === 'plain', 'Kantsten: Normal applied');
+
       // Losing the GPU context (Android does this) must not break the app.
       await page.evaluate(() => {
         const ext = document.getElementById('scene').getContext('webgl').getExtension('WEBGL_lose_context');
