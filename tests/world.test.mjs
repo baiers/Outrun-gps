@@ -448,3 +448,30 @@ test('chaseCamera sits behind the car and looks ahead', () => {
   assert.equal(cam.z, 4);
   assert.equal(cam.back, 10);
 });
+
+test('free driving never reverses on noisy GPS', () => {
+  const idx = new RoadIndex();
+  idx.add('a', new Float32Array([10, 0, 10, 2000, 6.5, 3.25]));
+  const pose = new CarPose();
+  let s = 1;
+  const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  let last = null;
+  let lastV = null;
+  let maxChange = 0;
+  // 40 s north at 12 m/s, fixes every second with +-3 m noise both ways,
+  // predicted forward between fixes like app.js freePose does.
+  for (let sec = 0; sec < 40; sec++) {
+    const fx = 10 + (rand() - 0.5) * 6;
+    const fy = sec * 12 + (rand() - 0.5) * 6;
+    for (let i = 0; i < 30; i++) {
+      pose.free(fx, fy + (12 * i) / 30, 0, 1 / 30, idx, 12);
+      if (last != null) assert.ok(pose.y >= last - 1e-9, `reversed at ${sec}s frame ${i}`);
+      if (lastV != null) maxChange = Math.max(maxChange, Math.abs(pose.v - lastV));
+      last = pose.y;
+      lastV = pose.v;
+    }
+  }
+  assert.ok(maxChange * 30 < 5, `speed jerk ${maxChange}`);
+  assert.ok(Math.abs(pose.y - 480) < 8, `kept up: ${pose.y}`);
+  near(pose.x, 10 + 1.625, 0.05, 'stays in its lane');
+});

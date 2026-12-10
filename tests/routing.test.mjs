@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeOsrm, nextManeuver, prepareRoute, ProgressSmoother, remaining, RouteTracker } from '../js/routing.js';
+import { followSpeed, normalizeOsrm, nextManeuver, prepareRoute, ProgressSmoother, remaining, RouteTracker } from '../js/routing.js';
 import { haversine } from '../js/utils.js';
 import { makeRoute, offset, readJson } from './helpers.mjs';
 
@@ -133,4 +133,69 @@ test('smoother moves smoothly between fixes and coasts when GPS is lost', () => 
     s.step(1 / 30, t);
   }
   assert.ok(s.speed < 0.5, `speed after losing GPS: ${s.speed}`);
+});
+
+// A small seeded random generator, so noisy runs are repeatable.
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+test('smoother never reverses or jerks on noisy GPS', () => {
+  const rand = rng(7);
+  const s = new ProgressSmoother();
+  const fps = 30;
+  let t = 0;
+  let pos = null;
+  let speed = null;
+  let maxChange = 0;
+  // 60 s at 12 m/s, one fix per second, +-4 m of noise along the road.
+  for (let sec = 0; sec < 60; sec++) {
+    s.onFix(sec * 12 + (rand() - 0.5) * 8, 12, sec * 1000);
+    for (let i = 0; i < fps; i++) {
+      t += 1000 / fps;
+      const next = s.step(1 / fps, t);
+      if (pos != null) assert.ok(next >= pos, `went backwards at ${t} ms: ${pos} -> ${next}`);
+      if (speed != null) maxChange = Math.max(maxChange, Math.abs(s.speed - speed));
+      pos = next;
+      speed = s.speed;
+    }
+  }
+  // At most about 5 m/s^2 between two frames: no visible jerks.
+  assert.ok(maxChange * fps < 5, `speed changed by ${maxChange.toFixed(2)} m/s in one frame`);
+  assert.ok(Math.abs(pos - 720) < 8, `ends near the truth: ${pos}`);
+});
+
+test('smoother stops without creeping or reversing at a red light', () => {
+  const rand = rng(3);
+  const s = new ProgressSmoother();
+  let t = 0;
+  let pos = null;
+  // Brake at 1 m/s^2 from 10 m/s to a stop at 50 m, then stand for 35 s
+  // with +-5 m of GPS noise.
+  for (let sec = 0; sec < 45; sec++) {
+    const v = Math.max(0, 10 - sec);
+    const b = Math.min(sec, 10);
+    const truth = b * 10 - (b * b) / 2;
+    s.onFix(truth + (rand() - 0.5) * 10, v, sec * 1000);
+    for (let i = 0; i < 30; i++) {
+      t += 1000 / 30;
+      const next = s.step(1 / 30, t);
+      if (pos != null) assert.ok(next >= pos, `went backwards at ${t} ms`);
+      pos = next;
+    }
+  }
+  assert.ok(s.speed < 0.05, `standing still: ${s.speed}`);
+  assert.ok(Math.abs(pos - 50) < 9, `stopped near the light: ${pos}`);
+});
+
+test('followSpeed closes gaps beyond the noise and never goes negative', () => {
+  assert.equal(followSpeed(10, 2), 10, 'noise is ignored');
+  assert.ok(followSpeed(10, 13) > 10, 'catch up when behind');
+  assert.ok(followSpeed(10, -13) < 10, 'ease off when ahead');
+  assert.equal(followSpeed(2, -100), 0, 'never reverses');
+  assert.equal(followSpeed(0, 6), 0, 'no creeping when standing still');
 });

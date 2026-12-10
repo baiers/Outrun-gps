@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.3.1';
+export const APP_VERSION = '1.3.2';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -65,6 +65,17 @@ export const NAV = {
   blinkDistance: 50,
   // While GPS is lost, keep coasting at the last speed for this long (ms).
   coastMs: 10000,
+  // How the car on screen follows the GPS. It never jumps or drives
+  // backwards: a gap to where the GPS says we are is closed by driving a
+  // little faster or slower. Gaps within the dead zone are GPS noise and
+  // ignored (a wider zone when standing still, so the car does not creep
+  // at a red light); only a really big gap (a reroute, GPS catching up
+  // after a tunnel) is jumped.
+  followDeadZone: 3,       // metres
+  followDeadZoneStill: 8,  // metres
+  followGain: 0.5,         // extra m/s per metre of gap
+  followSpeedLag: 3,       // 1/s, how quickly the speed on screen adapts
+  followJump: 80,          // metres
   // An active route older than this is not resumed after a restart (ms).
   resumeMaxAgeMs: 2 * 60 * 60 * 1000,
   // Max entries kept in the destination history.

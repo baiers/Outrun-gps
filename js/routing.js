@@ -352,13 +352,24 @@ export class RouteTracker {
  * now from the last fix and its speed, and ease towards that prediction.
  * While GPS is lost we keep coasting for NAV.coastMs, then slow to a stop.
  */
+/**
+ * The speed to show so the car on screen closes a gap of `error` metres to
+ * where the GPS says we are (positive: the GPS is ahead), driving at
+ * `fixSpeed` m/s. Never negative: the car on screen does not reverse.
+ */
+export function followSpeed(fixSpeed, error) {
+  const dead = fixSpeed < 1 ? NAV.followDeadZoneStill : NAV.followDeadZone;
+  const gap = Math.sign(error) * Math.max(0, Math.abs(error) - dead);
+  return Math.max(0, fixSpeed + gap * NAV.followGain);
+}
+
 export class ProgressSmoother {
   constructor() {
     this.position = 0; // metres, what the screen shows
     this.speed = 0; // m/s, what the screen shows
     this.fixAlong = null;
     this.fixSpeed = 0;
-    this.fixTime = 0;
+    this.fixTime = null; // no fix yet
     this.fresh = true;
   }
 
@@ -388,23 +399,25 @@ export class ProgressSmoother {
   }
 
   step(dt, now) {
-    const age = Math.max(0, (now - this.fixTime) / 1000);
+    const age = this.fixTime == null ? 0 : Math.max(0, (now - this.fixTime) / 1000);
     const coast = NAV.coastMs / 1000;
-    let targetSpeed = this.fixSpeed;
-    if (age > coast) targetSpeed = this.fixSpeed * Math.max(0, 1 - (age - coast) / 5);
-    if (!this.fixTime) targetSpeed = 0;
-    this.speed = approach(this.speed, targetSpeed, 2.5, dt);
-    this.position += this.speed * dt;
+    let fixSpeed = this.fixTime == null ? 0 : this.fixSpeed;
+    if (age > coast) fixSpeed *= Math.max(0, 1 - (age - coast) / 5);
 
+    let wanted = fixSpeed;
     if (this.fixAlong != null) {
       const predicted = this.fixAlong + this.fixSpeed * Math.min(age, coast);
-      let error = predicted - this.position;
-      // Standing still, GPS noise wobbles a few metres back and forth; do
-      // not let the road crawl backwards because of that.
-      if (error < 0 && error > -8) error = 0;
-      if (Math.abs(error) > 80) this.position = predicted; // big jump: reroute or GPS catch-up
-      else this.position += error * Math.min(1, dt * 1.2);
+      const error = predicted - this.position;
+      if (Math.abs(error) > NAV.followJump) {
+        // Reroute or GPS catching up: no point in racing there.
+        this.position = predicted;
+        this.speed = fixSpeed;
+        return this.position;
+      }
+      wanted = followSpeed(fixSpeed, error);
     }
+    this.speed = approach(this.speed, wanted, NAV.followSpeedLag, dt);
+    this.position += this.speed * dt;
     return this.position;
   }
 }

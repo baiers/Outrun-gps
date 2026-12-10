@@ -663,7 +663,7 @@ function freePose(now, dt) {
     p.x += f.x * fix.speed * age;
     p.y += f.y * fix.speed * age;
   }
-  pose.free(p.x, p.y, heading, dt, world.roads);
+  pose.free(p.x, p.y, heading, dt, world.roads, fix.speed || 0);
   return { lat: fix.lat, lon: fix.lon, along: null };
 }
 

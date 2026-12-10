@@ -13,7 +13,8 @@
  * into the right lane of the nearest road that runs the same way.
  */
 
-import { CAMERA } from '../config.js';
+import { CAMERA, NAV } from '../config.js';
+import { followSpeed } from '../routing.js';
 import { approach, wrapDeg } from '../utils.js';
 import { laneOffset } from './route.js';
 
@@ -28,6 +29,13 @@ export class CarPose {
     this.heading = 0; // degrees, 0 = north, 90 = east
     this.offset = 0; // metres right of the road centre line
     this.ready = false;
+    // Where the car is along its road and how fast it moves there, so
+    // free driving carries on smoothly from wherever the car is.
+    this.cx = null;
+    this.cy = null;
+    this.v = 0;
+    this.lastAlong = null;
+    this.freeTarget = null;
   }
 
   /** Puts the car on the route. */
@@ -47,13 +55,22 @@ export class CarPose {
     const r = rightOf(this.heading);
     this.x = p.x + r.x * this.offset;
     this.y = p.y + r.y * this.offset;
+    this.v = this.lastAlong != null && dt > 0 ? Math.max(0, (along - this.lastAlong) / dt) : this.v;
+    this.lastAlong = along;
+    this.cx = p.x;
+    this.cy = p.y;
+    this.freeTarget = this.heading;
   }
 
   /**
    * Free driving. `x, y` the predicted GPS position (world metres), heading
-   * in degrees or null when unknown, `roads` an optional RoadIndex to snap to.
+   * in degrees or null when unknown, `roads` an optional RoadIndex to snap
+   * to, `speed` the GPS speed in m/s.
+   * Like ProgressSmoother on a route, the car never jumps or reverses
+   * because of GPS noise: it drives along its heading, a little faster or
+   * slower to close the gap, and eases sideways onto the road.
    */
-  free(x, y, heading, dt, roads = null) {
+  free(x, y, heading, dt, roads = null, speed = 0) {
     let hx = x;
     let hy = y;
     let target = Number.isFinite(heading) ? heading : this.heading;
@@ -65,23 +82,39 @@ export class CarPose {
       target = snap.heading;
       offset = laneOffset(snap.width, snap.laneW);
     }
-    if (!this.ready) {
-      this.x = hx;
-      this.y = hy;
-      this.heading = target;
-      this.offset = offset;
+    this.lastAlong = null;
+    if (!this.ready || this.cx == null) {
+      this.heading = this.ready ? this.heading : target;
+      this.freeTarget = this.heading;
+      this.offset = this.ready ? this.offset : offset;
+      this.cx = hx;
+      this.cy = hy;
+      this.v = speed;
       this.ready = true;
     } else {
-      this.heading = easeAngle(this.heading, target, dt);
+      this.freeTarget = easeAngle(this.freeTarget ?? target, target, dt, FREE_HEADING_PRE_LAG);
+      this.heading = easeAngle(this.heading, this.freeTarget, dt);
       this.offset = approach(this.offset, offset, 1.6, dt);
-      this.cx = approach(this.cx ?? hx, hx, 5, dt);
-      this.cy = approach(this.cy ?? hy, hy, 5, dt);
-      hx = this.cx;
-      hy = this.cy;
+      const ex = hx - this.cx;
+      const ey = hy - this.cy;
+      if (Math.hypot(ex, ey) > NAV.followJump) {
+        this.cx = hx;
+        this.cy = hy;
+        this.v = speed;
+      } else {
+        const f = forwardOf(this.heading);
+        const r = rightOf(this.heading);
+        this.v = approach(this.v, followSpeed(speed, ex * f.x + ey * f.y), NAV.followSpeedLag, dt);
+        // Sideways the car eases onto the road, no faster than a lane change.
+        const maxSide = FREE_MAX_SIDE_SPEED * dt;
+        const side = Math.max(-maxSide, Math.min(maxSide, (ex * r.x + ey * r.y) * Math.min(1, dt * 3)));
+        this.cx += f.x * this.v * dt + r.x * side;
+        this.cy += f.y * this.v * dt + r.y * side;
+      }
     }
     const r = rightOf(this.heading);
-    this.x = hx + r.x * this.offset;
-    this.y = hy + r.y * this.offset;
+    this.x = this.cx + r.x * this.offset;
+    this.y = this.cy + r.y * this.offset;
   }
 }
 
@@ -96,10 +129,18 @@ export function forwardOf(heading) {
   return { x: Math.sin(a), y: Math.cos(a) };
 }
 
-function easeAngle(current, target, dt) {
+function easeAngle(current, target, dt, lag = CAMERA.headingLag) {
   const d = wrapDeg(target - current);
-  return wrapDeg(current + d * (1 - Math.exp(-dt / CAMERA.headingLag)));
+  return wrapDeg(current + d * (1 - Math.exp(-dt / lag)));
 }
+
+// Free driving follows the heading of the road piece under the car, which
+// changes in steps at every bend of the OSM line. A second, short ease in
+// front of the usual one lets each turn start and end softly instead of
+// with a jolt.
+const FREE_HEADING_PRE_LAG = 0.25;
+// m/s: how fast free driving may pull the car sideways onto its road.
+const FREE_MAX_SIDE_SPEED = 2.5;
 
 /** The chase camera for a car pose and a preset from CAMERA.presets. */
 export function chaseCamera(pose, preset) {

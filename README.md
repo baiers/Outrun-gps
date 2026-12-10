@@ -2,7 +2,7 @@
 
 A turn-by-turn car navigator drawn as a 16-bit, Outrun-style racer, with a white Peugeot 405 seen from behind. The world around you is real: roads with their real shape, width and number of lanes, buildings at their real places and heights, and trees where OpenStreetMap has them, all in chunky low resolution pixels. The car keeps to the right-hand lane. It is a Progressive Web App (PWA): plain HTML, JavaScript, WebGL and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
 
-Version 1.3.1. Primary platform: Chrome on Android 10+, landscape.
+Version 1.3.2. Primary platform: Chrome on Android 10+, landscape.
 
 ## Install on your phone (Android, Chrome)
 
@@ -76,7 +76,7 @@ Map data © OpenStreetMap contributors, ODbL. The attribution and a "fix the map
 * **Arcade feel (1.3):** `js/carmotion.js` turns speed and the rate of turning into sprite frames: the tyres roll (two tread frames, faster with speed), the body sinks a pixel over bumps while the tyres stay on the road, and in a bend the body leans out and the car swings a little to the outside (harder in a tight city corner than in a long motorway sweep); in a hard corner above about 20 km/h the rear tyres kick up puffs of dust. Roads and curbs carry their distance along the road to the GPU, so the asphalt gets alternating light and dark bands and the curbs alternate colours (red and white by day and at sunset) every 3 m. Both are fixed to the road, so they rush towards you like in the arcade racers, and fade out in the distance where they would only flicker. The HUD floats over the scene without boxes (black outlined text) with a segment speed bar, and the sky has pixel clouds and a band of distant hills at fixed compass directions.
 * **Realtime sky:** `js/sun.js` computes the sun's elevation and compass direction from the clock and your position (NOAA formulas, accurate to a fraction of a degree) and blends the palettes; `js/sky.js` draws the sky and sun on a canvas behind the 3D world.
 * Without WebGL the app falls back to the classic pseudo-3D road (`js/road.js`).
-* `js/routing.js` snaps each GPS fix to the route (searching near the last position first, so roads that pass close to themselves do not cause jumps) and predicts movement between fixes, so the road moves smoothly at 30 or 60 fps from 1 Hz GPS. In a tunnel it keeps rolling for 10 seconds, then slows to a stop.
+* `js/routing.js` snaps each GPS fix to the route (searching near the last position first, so roads that pass close to themselves do not cause jumps) and predicts movement between fixes, so the road moves smoothly at 30 or 60 fps from 1 Hz GPS. The car on screen never jumps or reverses because of GPS noise: a gap to the GPS position is closed by driving a little faster or slower, noise within a few metres is ignored (8 m when standing still, so the car does not creep at a red light), and only a gap of more than 80 m (a reroute) is jumped. Free driving without a route works the same way. In a tunnel it keeps rolling for 10 seconds, then slows to a stop.
 * `js/gps.js` filters GPS glitches (impossible jumps), derives speed and heading when the phone does not report them, and restarts the location watch when positions stop arriving.
 
 ## Files
