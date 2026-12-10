@@ -210,29 +210,40 @@ const MIRROR_BOTTOM = 22;
 
 /**
  * The side of the car at sprite row `y`, `j` pixels forward of the rear
- * corner, on a flank `width` pixels wide. One palette character.
+ * corner, on a flank `width` pixels wide (FLANK_STEP or twice that). One
+ * palette character.
+ *
+ * The 405 is a saloon: behind the side windows sits a broad white
+ * C-pillar, then come the rear door window, the black B-pillar, the front
+ * door window and the A-pillar; below them two doors with their handles,
+ * the black rubbing strip, the dark sill and the two tyres.
  */
 function flankPixel(y, j, width) {
   const far = width - 1 - j; // 0 at the far end
   const wide = width > FLANK_STEP;
   if (y <= 2) return 'w'; // roof
-  if (y <= 4) return 'W'; // roof edge over the side window
-  if (y <= 18) return j === 0 || (wide && far === 0) ? 'w' : 'G'; // C-pillar, side window, B-pillar
-  if (y <= 21) return 'W'; // shoulder line
+  if (y <= 4) return 'W'; // roof edge, the drip rail
+  if (y <= 18) {
+    const c = (wide ? FLANK_GLASS_WIDE : FLANK_GLASS)[j];
+    return c === 'G' && y === 5 ? 'K' : c; // the door frames along the top
+  }
+  if (y <= 21) return 'W'; // shoulder line under the windows
   if (y === 22) return 'H';
   if (far === 0) return y >= 57 ? '.' : 'g'; // the body's far edge in shadow
-  if (y <= 30) return 'w'; // rear wing
+  const doorGap = j === (wide ? FLANK_DOOR_GAP_WIDE : FLANK_DOOR_GAP);
   if (y <= 41) {
-    if (j === 0) return y === 31 || y === 41 ? 'l' : y <= 35 ? 'L' : 'p'; // the light wraps round
-    if (j === 1) return 'l';
-    return 'w';
+    if (j === 0 && y >= 31) return y === 31 || y === 41 ? 'l' : y <= 35 ? 'L' : 'p'; // the light wraps round
+    if (j === 1 && y >= 31) return 'l';
+    if (y === FLANK_HANDLE_ROW && (wide ? FLANK_HANDLES_WIDE : FLANK_HANDLES).includes(j)) return 'K';
+    return doorGap ? 'g' : 'w';
   }
   if (y === 42) return 'w';
   if (y <= 48) {
     if (j < 3) return y === 45 ? 'n' : 'K'; // bumper corner
-    return y >= 44 && y <= 46 ? 'K' : 'w'; // black rubbing strip along the doors
+    if (y >= 44 && y <= 46) return 'K'; // black rubbing strip along the doors
+    return doorGap ? 'g' : 'w';
   }
-  if (y <= 56) return 'w';
+  if (y <= 56) return doorGap ? 'g' : 'w';
   if (y <= 58) return 'g';
   if (y <= 62) return 'k'; // sill and the shadow under it
   // Tyres: the rear tyre's wall, the gap under the car, the front tyre.
@@ -240,6 +251,19 @@ function flankPixel(y, j, width) {
   if (wide && far <= 3 && y <= 71) return y >= 66 && y <= 68 && far >= 1 && far <= 2 ? 'm' : 'k';
   return '.';
 }
+
+// The glasshouse along the flank, rear corner first: w = C-pillar (body
+// colour), G = glass, K = B-pillar; the far end of the wide one is the
+// A-pillar.
+const FLANK_GLASS = 'wwGKG';
+const FLANK_GLASS_WIDE = 'wwwGGKGGGw';
+// The shut line between the two doors (under the B-pillar), and the door
+// handles, one at the back of each door.
+const FLANK_DOOR_GAP = 3;
+const FLANK_DOOR_GAP_WIDE = 5;
+const FLANK_HANDLE_ROW = 25;
+const FLANK_HANDLES = [2];
+const FLANK_HANDLES_WIDE = [4, 7];
 
 /** Index of the body's outermost pixel in `row` on one side (mirrors excluded). */
 function bodyEdge(row, y, right) {
@@ -284,6 +308,7 @@ export function turnRows(rows, turn) {
 
   if (flank) {
     const rise = (j) => Math.floor((j + 1) / FLANK_RISE_EVERY);
+    const drawn = rows.map(() => new Uint8Array(width));
     rows.forEach((row, y) => {
       const edge = bodyEdge(row, y, right);
       if (edge < 0) return;
@@ -291,9 +316,28 @@ export function turnRows(rows, turn) {
         const c = flankPixel(y, j, flank);
         const gy = y - rise(j);
         const gx = offset + (right ? edge + 1 + j : edge - 1 - j);
-        if (c !== '.' && gy >= 0 && grid[gy][gx] === '.') grid[gy][gx] = c;
+        if (c !== '.' && gy >= 0 && grid[gy][gx] === '.') {
+          grid[gy][gx] = c;
+          drawn[gy][gx] = 1;
+        }
       }
     });
+    // Where the body steps out (the rear window's slope, the mirrors, the
+    // bumper) the risen columns leave a pixel or two of the flank empty:
+    // fill them from the flank above, else from below.
+    const solid = (y, x) => y >= 0 && y < rows.length && grid[y][x] !== '.';
+    for (let x = 0; x < width; x++) {
+      for (let y = 1; y < rows.length - 1; y++) {
+        if (grid[y][x] !== '.' || !solid(y - 1, x)) continue;
+        const gap = solid(y + 1, x) ? 1 : solid(y + 2, x) ? 2 : 0;
+        if (!gap || !(drawn[y - 1][x] || drawn[y + gap][x])) continue;
+        const c = drawn[y - 1][x] ? grid[y - 1][x] : grid[y + gap][x];
+        for (let k = 0; k < gap; k++) {
+          grid[y + k][x] = c;
+          drawn[y + k][x] = 1;
+        }
+      }
+    }
     // The mirror on the flank side sits at the flank's far end; the other
     // one tucks in towards the glasshouse, behind the body.
     const up = rise(flank - 1);
