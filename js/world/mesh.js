@@ -9,7 +9,9 @@
  * renderer adds the tile origin minus the camera position when drawing.
  *
  * Vertex layouts (Float32, non-indexed triangles):
- *   flat       x, y, material                         (ground, roads, lines)
+ *   flat       x, y, material                         (ground, paths, lines)
+ *   roads      x, y, material, along                  (asphalt and curbs)
+ *              along = metres along the road, for the speed bands
  *   buildings  x, y, z, e, len, height, shade, seed    (walls and roofs)
  *              e = metres along the wall from its left corner, len = wall
  *              length (0 on roofs). Used for windows and neon edges.
@@ -19,6 +21,7 @@
  */
 
 import earcut from '../vendor/earcut.js';
+import { WORLD } from '../config.js';
 import { tileBoundsMicro } from './tiles.js';
 import { hash2 } from './osm.js';
 
@@ -150,26 +153,41 @@ export function polylineNormals(xs, ys) {
   return { nx, ny, sharp };
 }
 
-/** Adds a filled disc (for round ends and sharp corners). */
-function disc(out, x, y, r, mat, steps = 8) {
+/**
+ * Adds a filled disc (for round ends and sharp corners). With `along`
+ * (not null) the vertices get that fourth value (roads layout).
+ */
+function disc(out, x, y, r, mat, steps = 8, along = null) {
   for (let i = 0; i < steps; i++) {
     const a0 = (i / steps) * Math.PI * 2;
     const a1 = ((i + 1) / steps) * Math.PI * 2;
-    out.push3(x, y, mat);
-    out.push3(x + Math.cos(a0) * r, y + Math.sin(a0) * r, mat);
-    out.push3(x + Math.cos(a1) * r, y + Math.sin(a1) * r, mat);
+    if (along === null) {
+      out.push3(x, y, mat);
+      out.push3(x + Math.cos(a0) * r, y + Math.sin(a0) * r, mat);
+      out.push3(x + Math.cos(a1) * r, y + Math.sin(a1) * r, mat);
+    } else {
+      out.pushN(x, y, mat, along);
+      out.pushN(x + Math.cos(a0) * r, y + Math.sin(a0) * r, mat, along);
+      out.pushN(x + Math.cos(a1) * r, y + Math.sin(a1) * r, mat, along);
+    }
   }
 }
 
 /**
  * A ribbon of the given width along a polyline, centred on `offset` metres
- * to the right of it. Round ends when `caps` is true.
+ * to the right of it. Round ends when `caps` is true. With `cum` (metres
+ * along the line at each point, plus `start`) every vertex gets a fourth
+ * value, its distance along: the roads layout.
  */
-export function ribbon(out, xs, ys, width, mat, { offset = 0, caps = true, normals = null } = {}) {
+export function ribbon(out, xs, ys, width, mat, { offset = 0, caps = true, normals = null, cum = null, start = 0 } = {}) {
   const n = xs.length;
   if (n < 2) return;
   const { nx, ny, sharp } = normals || polylineNormals(xs, ys);
   const h = width / 2;
+  if (cum) {
+    ribbonAlong(out, xs, ys, nx, ny, sharp, h, mat, offset, caps, cum, start);
+    return;
+  }
   for (let i = 0; i < n - 1; i++) {
     const lx0 = xs[i] + nx[i] * (offset - h);
     const ly0 = ys[i] + ny[i] * (offset - h);
@@ -191,6 +209,32 @@ export function ribbon(out, xs, ys, width, mat, { offset = 0, caps = true, norma
     if (caps) {
       disc(out, xs[0], ys[0], h, mat);
       disc(out, xs[n - 1], ys[n - 1], h, mat);
+    }
+  }
+}
+
+/** ribbon() with a distance along the line on every vertex. */
+function ribbonAlong(out, xs, ys, nx, ny, sharp, h, mat, offset, caps, cum, start) {
+  const n = xs.length;
+  for (let i = 0; i < n - 1; i++) {
+    const s0 = start + cum[i];
+    const s1 = start + cum[i + 1];
+    const lx0 = xs[i] + nx[i] * (offset - h);
+    const ly0 = ys[i] + ny[i] * (offset - h);
+    const rx0 = xs[i] + nx[i] * (offset + h);
+    const ry0 = ys[i] + ny[i] * (offset + h);
+    const lx1 = xs[i + 1] + nx[i + 1] * (offset - h);
+    const ly1 = ys[i + 1] + ny[i + 1] * (offset - h);
+    const rx1 = xs[i + 1] + nx[i + 1] * (offset + h);
+    const ry1 = ys[i + 1] + ny[i + 1] * (offset + h);
+    out.pushN(lx0, ly0, mat, s0, rx0, ry0, mat, s0, lx1, ly1, mat, s1);
+    out.pushN(rx0, ry0, mat, s0, rx1, ry1, mat, s1, lx1, ly1, mat, s1);
+  }
+  if (offset === 0) {
+    for (let i = 1; i < n - 1; i++) if (sharp[i]) disc(out, xs[i], ys[i], h, mat, 8, start + cum[i]);
+    if (caps) {
+      disc(out, xs[0], ys[0], h, mat, 8, start + cum[0]);
+      disc(out, xs[n - 1], ys[n - 1], h, mat, 8, start + cum[n - 1]);
     }
   }
 }
@@ -411,7 +455,8 @@ export function area(out, a, proj, ox, oy, mat) {
 
 /**
  * Builds all meshes of one tile. Returns
- * { key, origin: [x, y], areas, paths, roads, markings, buildings, trees,
+ * { key, origin: [x, y], areas, paths, roads (4 floats a vertex), markings,
+ *   buildings, trees,
  *   lanes: [nodeA, nodeB, width, laneWidth, ...] (plain array),
  *   centrelines: [x0, y0, x1, y1, width, laneWidth, ...] car roads in world metres }
  * All but `lanes` are Float32Arrays.
@@ -458,11 +503,11 @@ export function buildTileMesh(tile, ty, tx, proj) {
   }
   for (const y of [...layers.keys()].sort((a, b2) => a - b2)) {
     const list = layers.get(y);
-    for (const { r, xs, ys, normals } of list) {
-      ribbon(roads, xs, ys, r.w + 0.7, MAT.curb, { normals });
+    for (const { r, xs, ys, normals, cum } of list) {
+      ribbon(roads, xs, ys, r.w + 2 * WORLD.curbWidth, MAT.curb, { normals, cum });
     }
-    for (const { r, xs, ys, normals } of list) {
-      ribbon(roads, xs, ys, r.w, MAT.road, { normals });
+    for (const { r, xs, ys, normals, cum } of list) {
+      ribbon(roads, xs, ys, r.w, MAT.road, { normals, cum });
     }
     for (const { r, xs, ys, normals, cum } of list) roadMarkings(markings, r, xs, ys, cum, normals);
   }

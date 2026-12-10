@@ -21,6 +21,8 @@ const scenarios = {
     const { page } = t;
     try {
       await waitForState(page, 'HOME');
+      // The HUD follows the state on the next frame.
+      await page.waitForSelector('#btn-set-destination', { state: 'visible', timeout: 3000 }).catch(() => {});
       assert(await page.isVisible('#btn-set-destination'), 'home shows SÆT DESTINATION');
       assert((await page.textContent('#hud-badges')).includes('DEMO'), 'DEMO badge');
 
@@ -258,7 +260,7 @@ const scenarios = {
         const c = document.getElementById('scene');
         const gl = c.getContext('webgl');
         const px = new Uint8Array(4);
-        window.__outrun.renderer.draw({ pose: window.__outrun.pose, legacy: null }, { wobble: 0, braking: false }, 0);
+        window.__outrun.renderer.draw({ pose: window.__outrun.pose, legacy: null }, { braking: false }, 0);
         gl.readPixels(c.width >> 1, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
         return Array.from(px);
       });

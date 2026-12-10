@@ -9,7 +9,8 @@
  * Drawing order per frame:
  *   1. ground plane (with the neon grid in the 'neon' style)
  *   2. flat layers, painter style, no depth: areas, paths, roads, markings,
- *      then the route stripe and goal
+ *      then the route stripe and goal. Roads and curbs get alternating
+ *      speed bands, fixed to the road, so they rush past as you drive.
  *   3. buildings and trees with the depth buffer
  *
  * The camera sits at the origin of the shader space: every tile is drawn
@@ -20,7 +21,7 @@
  * switching theme never rebuilds geometry.
  */
 
-import { ARROW, CAMERA } from '../config.js';
+import { ARROW, CAMERA, WORLD } from '../config.js';
 import { hexToRgb } from '../utils.js';
 import { iconRows } from '../sprites.js';
 import { MAT } from './mesh.js';
@@ -39,6 +40,7 @@ precision mediump float;
 
 const FLAT_VS = `
 attribute vec3 a_v;          // x, y, material
+attribute float a_along;     // metres along the road (roads only, else -1)
 uniform mat4 u_vp;
 uniform vec3 u_off;          // tile origin minus camera (metres)
 uniform vec2 u_org;          // tile origin in world metres (for the grid)
@@ -47,12 +49,16 @@ uniform float u_lift;        // tiny height per layer (metres)
 varying vec3 v_col;
 varying vec2 v_rel;
 varying vec2 v_world;
+varying float v_along;
+varying float v_kind;        // 1 asphalt, 2 curb, 0 anything else
 void main() {
   vec3 p = vec3(a_v.xy, u_lift) + u_off;
   gl_Position = u_vp * vec4(p, 1.0);
   v_col = u_pal[int(a_v.z + 0.5)];
   v_rel = p.xy;
   v_world = a_v.xy + u_org;
+  v_along = a_along;
+  v_kind = abs(a_v.z - ${MAT.road}.0) < 0.5 ? 1.0 : (abs(a_v.z - ${MAT.curb}.0) < 0.5 ? 2.0 : 0.0);
 }`;
 
 const FLAT_FS = `${PRECISION}
@@ -61,12 +67,25 @@ uniform vec2 u_fogRange;
 uniform float u_grid;        // 1 = draw the neon grid
 uniform vec3 u_gridCol;
 uniform float u_alpha;
+uniform float u_bandLen;     // metres per speed band
+uniform vec2 u_bandFade;     // bands fade out between these distances
+uniform float u_roadBand;    // every other band of asphalt is this much lighter
+uniform vec3 u_curbAlt;      // every other band of curb has this colour
 varying vec3 v_col;
 varying vec2 v_rel;
 varying vec2 v_world;
+varying float v_along;
+varying float v_kind;
 void main() {
   float v_dist = length(v_rel);
   vec3 c = v_col;
+  if (v_kind > 0.5 && v_along >= 0.0) {
+    // Speed bands: they are fixed to the road, so they rush past.
+    float band = step(0.5, fract(v_along / (2.0 * u_bandLen)));
+    band *= 1.0 - smoothstep(u_bandFade.x, u_bandFade.y, v_dist);
+    if (v_kind < 1.5) c *= 1.0 + u_roadBand * band;
+    else c = mix(c, u_curbAlt, band);
+  }
   if (u_grid > 0.5) {
     // Lines every 12 m, thicker with distance so they stay a pixel wide.
     vec2 g = abs(fract(v_world / 12.0 + 0.5) - 0.5) * 12.0;
@@ -320,7 +339,7 @@ export class WorldGL {
 
   init() {
     const gl = this.gl;
-    this.flat = this.program(FLAT_VS, FLAT_FS, ['a_v']);
+    this.flat = this.program(FLAT_VS, FLAT_FS, ['a_v', 'a_along']);
     this.bld = this.program(BUILDING_VS, BUILDING_FS, ['a_pos', 'a_wall', 'a_ms']);
     this.tree = this.program(TREE_VS, TREE_FS, ['a_t', 'a_hs']);
     // The ground: one big square around the camera.
@@ -433,6 +452,8 @@ export class WorldGL {
       crown1: rgb(world.crowns[1]),
       trunk: rgb(world.trunk),
       route: rgb(world.route),
+      curbAlt: rgb(world.curbAlt || world.curb),
+      roadBand: world.roadBand || 0,
       litShare: world.litShare,
       neon: world.style === 'neon' ? 1 : 0,
     };
@@ -494,14 +515,15 @@ export class WorldGL {
     const W = this.canvas.width;
     const H = this.canvas.height;
     this.cam = cam;
-    // Shift the picture up so the car (close below the camera) stands near
-    // the bottom of the screen instead of being cut off.
+    // Shift the picture so the car (close below the camera) stands near
+    // the bottom of the screen: up when it would be cut off, down when a
+    // low camera would leave it floating mid screen.
     let shift = 0;
     if (cam.back) {
       const pitch = Math.atan2(cam.z - cam.lookZ, Math.hypot(cam.lookX - cam.x, cam.lookY - cam.y));
       const below = Math.atan2(cam.z, cam.back) - pitch;
       const ndc = -Math.tan(below) / Math.tan((fov * Math.PI) / 360);
-      shift = Math.max(0, CAMERA.carScreenY - ndc);
+      shift = CAMERA.carScreenY - ndc;
     }
     this.proj = perspective(fov, W / H, CAMERA.near, CAMERA.far, shift);
     const dx = cam.lookX - cam.x;
@@ -555,7 +577,13 @@ export class WorldGL {
     gl.uniform2fv(f.u.u_fogRange, fogRange);
     gl.uniform3fv(f.u.u_gridCol, c.grid);
     gl.uniform1f(f.u.u_alpha, 1);
+    gl.uniform1f(f.u.u_bandLen, WORLD.bandLength);
+    gl.uniform2fv(f.u.u_bandFade, WORLD.bandFade);
+    gl.uniform1f(f.u.u_roadBand, c.roadBand);
+    gl.uniform3fv(f.u.u_curbAlt, c.curbAlt);
     gl.enableVertexAttribArray(0);
+    gl.disableVertexAttribArray(1);
+    gl.vertexAttrib1f(1, -1); // no speed bands unless a buffer says so
 
     // Ground square follows the camera.
     gl.uniform1f(f.u.u_grid, c.neon);
@@ -567,13 +595,17 @@ export class WorldGL {
 
     const tiles = [...this.tiles.values()];
     const flatPass = (list, field) => {
+      // Roads carry a fourth value per vertex: metres along, for the bands.
+      const along = field === 'roads';
+      if (along) gl.enableVertexAttribArray(1);
       for (const t of list) {
         const b = t[field];
         if (!b) continue;
         gl.uniform3f(f.u.u_off, t.origin[0] - cam.x, t.origin[1] - cam.y, -cam.z);
         gl.uniform2f(f.u.u_org, t.origin[0], t.origin[1]);
-        this.drawFlat(b);
+        this.drawFlat(b, along ? 4 : 3);
       }
+      if (along) gl.disableVertexAttribArray(1);
     };
     flatPass(tiles, 'areas');
     flatPass(tiles, 'paths');
@@ -677,10 +709,12 @@ export class WorldGL {
     gl.disableVertexAttribArray(1);
   }
 
-  drawFlat(buf) {
+  /** Flat triangles: 3 floats a vertex, or 4 with the distance along (roads). */
+  drawFlat(buf, floats = 3) {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.b);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, buf.count / 3);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, floats * 4, 0);
+    if (floats === 4) gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 16, 12);
+    gl.drawArrays(gl.TRIANGLES, 0, buf.count / floats);
   }
 }

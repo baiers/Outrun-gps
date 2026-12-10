@@ -113,10 +113,29 @@ input {
   padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l);
 }
 
+/*
+ * Arcade style: no boxes. The text floats over the scene with a hard black
+ * outline and drop shadow, so the road and sky stay open. A soft shade at
+ * the very top keeps white text readable against a bright sky.
+ */
+#hud::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 34%;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0));
+}
+
 #hud .panel {
-  background: var(--panel);
-  border: 2px solid rgba(255, 255, 255, 0.18);
-  border-radius: 6px;
+  background: none;
+  border: 0;
+}
+
+#hud {
+  --outline: -2px -2px 0 #000, 0 -2px 0 #000, 2px -2px 0 #000, 2px 0 0 #000,
+    2px 2px 0 #000, 0 2px 0 #000, -2px 2px 0 #000, -2px 0 0 #000;
 }
 
 .hud-instr {
@@ -167,7 +186,7 @@ input {
   font-size: clamp(26px, 6.2vh, 40px);
   line-height: 1.1;
   color: var(--accent);
-  text-shadow: 3px 3px 0 #000;
+  text-shadow: var(--outline), 4px 5px 0 #000;
   white-space: nowrap;
 }
 
@@ -180,7 +199,9 @@ input {
   margin-top: 8px;
   font-size: clamp(12px, 2.8vh, 16px);
   line-height: 1.45;
-  text-shadow: 2px 2px 0 #000;
+  /* Room for the outline: line-clamp cuts at the padding box. */
+  padding: 2px 4px 4px 2px;
+  text-shadow: var(--outline), 3px 3px 0 #000;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -209,13 +230,14 @@ input {
 .hud-eta-main {
   font-size: clamp(16px, 4vh, 24px);
   color: var(--accent);
-  text-shadow: 2px 2px 0 #000;
+  text-shadow: var(--outline), 3px 4px 0 #000;
 }
 
 .hud-eta-sub {
   margin-top: 8px;
   font-size: clamp(12px, 2.4vh, 14px);
-  color: rgba(255, 255, 255, 0.85);
+  color: #fff;
+  text-shadow: var(--outline), 2px 3px 0 #000;
 }
 
 .hud-gear {
@@ -236,7 +258,10 @@ input {
   position: absolute;
   left: var(--pad-l);
   bottom: var(--pad-b);
-  padding: 10px 14px;
+  padding: 6px 10px;
+}
+
+.hud-speed-row {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -245,13 +270,42 @@ input {
 .hud-speed-value {
   font-size: clamp(28px, 7vh, 44px);
   color: var(--accent);
-  text-shadow: 3px 3px 0 #000;
+  text-shadow: var(--outline), 4px 5px 0 #000;
   min-width: 3ch;
   text-align: right;
 }
 
 .hud-speed-unit {
   font-size: 12px;
+  text-shadow: var(--outline), 2px 3px 0 #000;
+}
+
+/* Segment bar under the speed: fills up as you go faster. */
+.hud-revbar {
+  display: flex;
+  gap: 3px;
+  margin-top: 8px;
+  padding-left: 2px;
+}
+
+.hud-revbar i {
+  width: 7px;
+  height: 14px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(0, 0, 0, 0.9);
+  transform: skewX(-18deg);
+}
+
+.hud-revbar i.on {
+  background: #3cf06a;
+}
+
+.hud-revbar i.on.mid {
+  background: #ffe040;
+}
+
+.hud-revbar i.on.high {
+  background: #ff3c3c;
 }
 
 .hud-badges {
@@ -737,5 +791,8 @@ input {
   .hud-icon-wrap {
     width: 60px;
     height: 60px;
+  }
+  .hud-revbar i {
+    height: 10px;
   }
 }

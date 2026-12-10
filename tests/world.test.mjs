@@ -320,9 +320,14 @@ test('buildTileMesh builds every layer of the fixture', () => {
     assert.ok(m[k] instanceof Float32Array && m[k].length > 0, `${k} not empty`);
     assert.ok(m[k].every(Number.isFinite), `${k} finite`);
   }
-  assert.ok(m.roads.length % 9 === 0, 'roads: x, y, material per vertex, whole triangles');
-  assert.ok(m.roads.some((x, i) => i % 3 === 2 && x === MAT.road));
-  assert.ok(m.roads.some((x, i) => i % 3 === 2 && x === MAT.curb));
+  assert.ok(m.roads.length % 12 === 0, 'roads: x, y, material, along per vertex, whole triangles');
+  assert.ok(m.roads.some((x, i) => i % 4 === 2 && x === MAT.road));
+  assert.ok(m.roads.some((x, i) => i % 4 === 2 && x === MAT.curb));
+  assert.ok(m.roads.every((x, i) => i % 4 !== 2 || x === MAT.road || x === MAT.curb), 'only asphalt and curbs');
+  // Distance along: never negative, and it grows along a road.
+  const along = m.roads.filter((x, i) => i % 4 === 3);
+  assert.ok(along.every((x) => x >= 0), 'along >= 0');
+  assert.ok(Math.max(...along) > 20, `roads are long enough to band (${Math.max(...along)} m)`);
   assert.equal(m.buildings.length % (8 * 3), 0);
   assert.ok(m.lanes.length > 0 && m.lanes.length % 4 === 0);
   assert.ok(m.centrelines.length > 0 && m.centrelines.length % 6 === 0);
@@ -366,6 +371,10 @@ test('RoutePath matches OSM ways by node pairs and keeps right', () => {
   // The route mesh has a road, a stripe in the lane and a finish line.
   const mesh = buildRouteMesh(path);
   assert.ok(mesh.roads.length > 0 && mesh.overlay.length > 0 && mesh.markings.length > 0);
+  // The route road carries the distance along the route (speed bands).
+  assert.equal(mesh.roads.length % 12, 0);
+  const along = mesh.roads.filter((x, i) => i % 4 === 3);
+  near(Math.max(...along), path.length, 0.5, 'route road ends at the route length');
 });
 
 test('RoutePath falls back to geometry when there are no node ids', () => {

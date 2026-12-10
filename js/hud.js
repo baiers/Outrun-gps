@@ -2,7 +2,8 @@
  * hud.js
  * ------
  * The heads-up display on top of the road: turn instruction (top left),
- * ETA (top right), speedometer (bottom left), status badges (top centre)
+ * ETA (top right), speedometer with a segment bar (bottom left), status
+ * badges (top right, under the ETA)
  * and the buttons that appear on the home screen or when you tap during
  * navigation.
  *
@@ -15,6 +16,16 @@ import { paintIcon } from './sprites.js';
 import { formatClock, formatDistance, formatDuration, formatSpeed } from './utils.js';
 
 const $ = (id) => document.getElementById(id);
+
+// Speed bar under the speedometer: this many segments, full at REV_FULL km/h.
+const REV_SEGMENTS = 16;
+const REV_FULL = 130;
+
+/** Lit segments of the speed bar for a speed in m/s (null = unknown). */
+export function revSegmentsLit(speed) {
+  if (speed == null || !(speed > 0)) return 0;
+  return Math.min(REV_SEGMENTS, Math.round(((speed * 3.6) / REV_FULL) * REV_SEGMENTS));
+}
 
 export class Hud {
   constructor() {
@@ -35,6 +46,7 @@ export class Hud {
       badges: $('hud-badges'),
       speedValue: $('hud-speed-value'),
       speedUnit: $('hud-speed-unit'),
+      revbar: $('hud-revbar'),
       fps: $('hud-fps'),
       home: $('hud-home'),
       controls: $('hud-controls'),
@@ -42,6 +54,14 @@ export class Hud {
     this.cache = new Map();
     this.accent = '#ffcc00';
     this.iconName = '';
+    // The speed bar: REV_SEGMENTS segments, the last ones yellow and red.
+    this.revSegments = [];
+    for (let i = 0; i < REV_SEGMENTS; i++) {
+      const seg = document.createElement('i');
+      if (i >= REV_SEGMENTS * 0.6) seg.classList.add(i >= REV_SEGMENTS * 0.85 ? 'high' : 'mid');
+      this.revSegments.push(seg);
+    }
+    this.el.revbar.replaceChildren(...this.revSegments);
   }
 
   /** Re-colours the pixel icons for a new theme. */
@@ -101,6 +121,8 @@ export class Hud {
     const sp = formatSpeed(model.speed, units);
     this.set('speedValue', (v) => { el.speedValue.textContent = v; }, model.speed == null ? '--' : sp.value);
     this.set('speedUnit', (v) => { el.speedUnit.textContent = v; }, sp.unit);
+    const lit = revSegmentsLit(model.speed);
+    this.set('rev', (n) => this.revSegments.forEach((seg, i) => seg.classList.toggle('on', i < n)), lit);
 
     // --- badges ---
     const badgeKey = model.badges.map((b) => `${b.kind}:${b.pulse ? 1 : 0}:${b.text}`).join('|');

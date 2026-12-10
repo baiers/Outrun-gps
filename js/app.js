@@ -5,7 +5,7 @@
  *
  *   GPS (gps.js) ──fix──▶ route tracking (routing.js) ──position──▶ road (road.js)
  *        │                         │                                 │
- *        └──speed────────▶ car wobble, brake lights          renderer.js draws
+ *        └──speed────────▶ car motion, brake lights          renderer.js draws
  *                                  │
  *                       HUD text (hud.js) and screens (screens.js)
  *
@@ -21,10 +21,11 @@
  * the same three modes.)
  */
 
-import { ARROW, DEMO, GPS, NAV, RENDER, ROAD, THEMES } from './config.js';
+import { ARROW, DEMO, GPS, NAV, ROAD, THEMES } from './config.js';
 import { Renderer } from './renderer.js';
 import { WorldManager } from './world/world.js';
 import { CarPose, forwardOf } from './world/pose.js';
+import { CarMotion } from './carmotion.js';
 import { Hud } from './hud.js';
 import { Screens } from './screens.js';
 import { STATES, createStateMachine, createStore, sanitizeSettings } from './state.js';
@@ -41,7 +42,7 @@ import {
   curvatureToCurve,
 } from './road.js';
 import { WakeLock } from './wakelock.js';
-import { approach, clamp, debounce, haversine, log, toRad, wrapDeg } from './utils.js';
+import { approach, debounce, haversine, log, toRad, wrapDeg } from './utils.js';
 
 // ===========================================================================
 // The parts
@@ -59,6 +60,7 @@ const renderer = new Renderer(
 // The 3D world (null when WebGL is missing and the classic road is used).
 const world = renderer.mode === 'gl' ? new WorldManager(renderer.world) : null;
 const pose = new CarPose();
+const carMotion = new CarMotion();
 const hud = new Hud();
 const wakeLock = new WakeLock();
 const geocoder = createGeocoder(store.storage);
@@ -82,7 +84,6 @@ const app = {
   demoRoute: null, // prepared demo route (Odense)
 
   brakeUntil: 0,
-  wobblePhase: 0,
   controlsUntil: 0,
   lastMovingAt: 0,
   pressTimer: null,
@@ -572,7 +573,7 @@ function tick(dt, now) {
   let position;
   let source;
   let goalSegment = -1;
-  let speed; // m/s used for wobble
+  let speed; // m/s used for the car's motion
   let focus = null; // where the world should load map tiles
 
   if (state === STATES.BOOT || state === STATES.PERMISSIONS || state === STATES.ERROR) {
@@ -612,16 +613,14 @@ function tick(dt, now) {
   }
   if (world) world.update(now, focus, app.online);
 
-  // --- the car ---
-  const amp = RENDER.wobbleAmplitude * clamp(speed / 8, 0, 1);
-  app.wobblePhase += (dt / RENDER.wobblePeriod) * Math.PI * 2;
-  const wobble = Math.sin(app.wobblePhase) * amp;
+  // --- the car: rolling tyres, bumps, leaning in corners ---
+  const motion = carMotion.step(dt, speed, world && pose.ready ? pose.heading : null);
   const braking = now < app.brakeUntil;
 
   const arrow = app.nav && !app.nav.offRoute && world && world.path && world.prepared === app.nav.prepared
     ? turnArrow(app.nav.prepared, position)
     : null;
-  renderer.draw({ pose, arrow, legacy: { position, source, goalSegment } }, { wobble, braking }, dt);
+  renderer.draw({ pose, arrow, legacy: { position, source, goalSegment } }, { ...motion, braking }, dt);
   hud.update(buildHudModel(state, position, now));
 
   // The realtime sky follows the sun: check now and then.

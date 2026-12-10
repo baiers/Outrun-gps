@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -141,17 +141,30 @@ export const WORLD = {
   dataVersion: 1,
   // Lane width used for the route road before the real road has loaded.
   defaultLaneWidth: 3.25,
+  // Speed bands: asphalt and curbs alternate every this many metres along
+  // the road (an arcade trick: the bands rush towards you). They fade out
+  // between these distances from the camera, where they would only flicker.
+  bandLength: 3,
+  bandFade: [22, 60],
+  // Curb strip on each side of a car road (metres).
+  curbWidth: 0.45,
 };
 
 // Chase camera behind the car. Distances in metres, field of view in degrees
 // (vertical). `ahead` is the point on the road the camera looks at.
 export const CAMERA = {
-  // Close behind the car, like Outrun: with 'medium' the car is about a
+  // Close behind the car, like the arcade racers: with 'medium' the car is about a
   // fifth of the screen width on a phone in landscape.
   presets: {
     low: { height: 1.75, back: 3.4, ahead: 26, fov: 48 },
     medium: { height: 2.3, back: 4.0, ahead: 30, fov: 48 },
     high: { height: 7, back: 10, ahead: 44, fov: 50 },
+    // Lower and further back with a longer lens: the horizon drops to the
+    // middle of the screen and the car keeps its size. More sky, like the
+    // arcade racers, and the road still shows above the roof. (With the car
+    // a fifth of the width, the horizon height depends only on the camera
+    // height: 1.85 m puts it in the middle, 2.3 m at about a third.)
+    arcade: { height: 1.85, back: 6, ahead: 50, fov: 36 },
   },
   near: 0.8,
   far: 900,
@@ -189,9 +202,23 @@ export const RENDER = {
   slowWindowMs: 3000,
   // The car sprite height as a fraction of the screen height.
   carHeight: 0.24,
-  // Wobble: amplitude in sprite pixels and period in seconds.
-  wobbleAmplitude: 2.5,
-  wobblePeriod: 0.4,
+};
+
+// How the car sprite moves (carmotion.js): rolling tyres, bumps, leaning
+// out of corners. Distances in metres, sizes in sprite pixels.
+export const CAR_MOTION = {
+  // Sideways force (m/s^2) that gives the full lean: a city corner at
+  // 25 km/h is about 3, a long motorway bend 1.
+  lateralFull: 2.6,
+  leanRate: 5,          // how quickly the lean follows (per second)
+  yawSmoothing: 0.18,   // seconds of smoothing on the turn rate
+  maxYawRate: 3,        // rad/s; anything faster is a jump, not a corner
+  slidePixels: 5,       // how far the car swings out at full lean
+  treadPerMetre: 1.1,   // tyre frame swaps per metre driven
+  treadMaxRate: 14,     // at most this many swaps per second
+  bumpEvery: 2.6,       // metres per road cell that may hold a bump
+  bumpSpeed: 30,        // m/s at which bumpMax is reached
+  bumpMax: 0.45,        // share of cells with a bump at speed
 };
 
 // ---------------------------------------------------------------------------
@@ -203,7 +230,7 @@ export const DEFAULT_SETTINGS = {
   fps: 30,           // 30 | 60
   showFps: false,
   demo: false,       // simulate GPS instead of using the real one
-  camera: 'medium',  // 'low' | 'medium' | 'high'
+  camera: 'medium',  // 'low' | 'medium' | 'high' | 'arcade'
   routeStyle: 'line', // 'line' (stripe in your lane) | 'arrow' (arrow over the next turn) | 'both'
 };
 
@@ -224,6 +251,9 @@ export const THEMES = {
     sky: ['#1a0033', '#cc0066', '#ff9933'],
     sun: '#ffcc66',
     sunStripe: '#cc0066',
+    // Pixel clouds [lit top, shaded bottom] and distant hills [far, near].
+    clouds: ['#ff9ab0', '#a03a78'],
+    hills: ['#b2486a', '#7a2a5a'],
     road: ['#3a3a3a', '#333333'],
     stripe: ['#ffffff', '#666666'],
     rumble: ['#ff3333', '#ffffff'],
@@ -234,12 +264,15 @@ export const THEMES = {
     panel: 'rgba(0, 0, 0, 0.62)',
     themeColor: '#1a0033',
     // The 3D world (js/world/gl.js). 'retro': painted city; 'neon': grid and glow.
+    // curb/curbAlt alternate along the road edges and every other band of
+    // asphalt is roadBand lighter (WORLD.bandLength): the arcade speed cue.
     world: {
       style: 'retro',
       fog: '#ff8a4a',
       ground: '#4f6e34', farmland: '#7f8a3e', grass: '#3d8a36', wood: '#2c6430',
       pavement: '#8c8492', water: '#2f5aa8', footway: '#9e98a2', cycleway: '#8e4a5e',
-      curb: '#b4aeb6', road: '#3a3842', marking: '#f4f0f0', route: '#ffcc00',
+      curb: '#e4dee4', curbAlt: '#e0405a', roadBand: 0.28,
+      road: '#3a3842', marking: '#f4f0f0', route: '#ffcc00',
       goalLight: '#ffffff', goalDark: '#111111', grid: '#4f6e34',
       walls: ['#d9906a', '#c87a5a', '#e0b080', '#b86a6a'], roof: '#6a3448',
       window: '#2a2040', windowLit: '#ffd27a', litShare: 0.12,
@@ -251,6 +284,8 @@ export const THEMES = {
     sky: ['#000022', '#000044', '#000066'],
     sun: '#4466aa',
     sunStripe: '#000044',
+    clouds: ['#1e2458', '#121640'],
+    hills: ['#0a1238', '#060a26'],
     road: ['#1f1f30', '#1a1a2a'],
     stripe: ['#e0e0ff', '#444466'],
     rumble: ['#0044aa', '#ffffff'],
@@ -265,7 +300,8 @@ export const THEMES = {
       fog: '#000044',
       ground: '#08141f', farmland: '#0e1c22', grass: '#0c2626', wood: '#071c1c',
       pavement: '#252838', water: '#06143a', footway: '#2c3044', cycleway: '#2c2240',
-      curb: '#3c4058', road: '#161622', marking: '#c8c8ff', route: '#00ffff',
+      curb: '#4a4e68', curbAlt: '#2a56c8', roadBand: 0.45,
+      road: '#161622', marking: '#c8c8ff', route: '#00ffff',
       goalLight: '#e0e0ff', goalDark: '#000011', grid: '#08141f',
       walls: ['#28304c', '#222a44', '#30304a', '#263048'], roof: '#141a2c',
       window: '#0c1024', windowLit: '#ffe08a', litShare: 0.45,
@@ -277,6 +313,8 @@ export const THEMES = {
     sky: ['#ff00ff', '#00ffff', '#ffff00'],
     sun: '#ff0088',
     sunStripe: '#00ffff',
+    clouds: ['#ffd0f8', '#ff66d8'],
+    hills: ['#9a2ad0', '#5a0a8a'],
     road: ['#33003d', '#2a0033'],
     stripe: ['#ffccff', '#6633aa'],
     rumble: ['#ff00ff', '#00ffff'],
@@ -291,7 +329,8 @@ export const THEMES = {
       fog: '#5a0a6a',
       ground: '#12001c', farmland: '#1a0026', grass: '#1a0030', wood: '#140028',
       pavement: '#22002e', water: '#001a3a', footway: '#2a0038', cycleway: '#2a0038',
-      curb: '#ff00ff', road: '#1c0026', marking: '#00ffff', route: '#00ffcc',
+      curb: '#ff00ff', curbAlt: '#00ffff', roadBand: 0.5,
+      road: '#1c0026', marking: '#00ffff', route: '#00ffcc',
       goalLight: '#ffffff', goalDark: '#ff00ff', grid: '#7a2a9a',
       walls: ['#1a0026', '#1a0030', '#200028', '#160022'], roof: '#24003a',
       window: '#1a0026', windowLit: '#ff66cc', litShare: 0.2,
@@ -303,9 +342,12 @@ export const THEMES = {
 // Daylight, used by the realtime theme when the sun is up (not in the list).
 export const DAY_THEME = {
   label: 'Dag',
-  sky: ['#1f5fc8', '#5f9ce8', '#cfe4fa'],
+  // Saturated arcade blue, pale at the horizon.
+  sky: ['#0a4fd6', '#2f8cf2', '#b4e0ff'],
   sun: '#fff4c4',
-  sunStripe: '#5f9ce8',
+  sunStripe: '#2f8cf2',
+  clouds: ['#ffffff', '#bcd8f4'],
+  hills: ['#8cb4dc', '#6a9a8c'],
   road: ['#55545c', '#4e4d55'],
   stripe: ['#ffffff', '#8a8a8a'],
   rumble: ['#ff3333', '#ffffff'],
@@ -314,13 +356,14 @@ export const DAY_THEME = {
   accent: '#ffcc00',
   text: '#ffffff',
   panel: 'rgba(0, 0, 0, 0.55)',
-  themeColor: '#1f5fc8',
+  themeColor: '#0a4fd6',
   world: {
     style: 'retro',
-    fog: '#bcd6ee',
+    fog: '#b8dcf8',
     ground: '#5a8c3c', farmland: '#a4a24c', grass: '#4c9c44', wood: '#2e7032',
     pavement: '#a6a2aa', water: '#3a76c4', footway: '#c0bcc4', cycleway: '#b0606c',
-    curb: '#d4d0d6', road: '#48464f', marking: '#ffffff', route: '#ffcc00',
+    curb: '#eeecf0', curbAlt: '#d83c3c', roadBand: 0.26,
+    road: '#48464f', marking: '#ffffff', route: '#ffcc00',
     goalLight: '#ffffff', goalDark: '#111111', grid: '#5a8c3c',
     walls: ['#e6b08a', '#d69878', '#eecca4', '#c6887e'], roof: '#8a4a56',
     window: '#4a6490', windowLit: '#ffe6a0', litShare: 0,

@@ -141,15 +141,65 @@ export function toColorGrid(rows = PEUGEOT_ROWS, palette = PALETTE) {
   return rows.map((row) => Array.from(row, (ch) => (ch in palette ? palette[ch] : null)));
 }
 
-// Pre-rendered 1x images (normal and braking), created lazily.
-let images = null;
+// First row of the tyres. Rows above are the body: it sinks on its springs
+// (bounce) and leans out of corners (roll) while the tyres stay put.
+export const TYRE_TOP = 63;
+// Natural lines of the body: the boot lid starts under the rear window,
+// the bumper under the tail lights.
+const BOOT_TOP = 21;
+const BUMPER_TOP = 43;
+// The tyre rows alternate between these two patterns; swapping them makes
+// the tread roll.
+const TREAD_FIRST = 63;
+const TREAD_LAST = 71;
 
-function renderToCanvas(palette) {
+/**
+ * The sprite rows for one animation frame.
+ * @param roll    -2..2: the roof leans this many steps right (+) or left (-)
+ * @param tread   0/1: tyre tread phase
+ * @param bounce  0/1: the body sits one pixel lower
+ */
+export function frameRows({ roll = 0, tread = 0, bounce = 0 } = {}, rows = PEUGEOT_ROWS) {
+  const out = rows.slice();
+  const blank = '.'.repeat(SPRITE_WIDTH);
+  if (bounce) {
+    for (let y = TYRE_TOP - 1; y >= 1; y--) out[y] = out[y - 1];
+    out[0] = blank;
+  }
+  if (roll) {
+    // The body leans in three blocks split at its natural lines, so no
+    // part (a tail light, the plate) gets a kink: the glasshouse moves the
+    // most, the boot lid and lights half as much, the bumper stays.
+    const lean = Math.max(-2, Math.min(2, roll));
+    const boot = Math.trunc(lean / 2);
+    for (let y = 0; y < TYRE_TOP; y++) {
+      const row = y - (bounce ? 1 : 0); // the body may have moved down
+      const shift = row < BOOT_TOP ? lean : row < BUMPER_TOP ? boot : 0;
+      if (shift) out[y] = shiftRow(out[y], shift);
+    }
+  }
+  if (tread) {
+    const a = rows[TREAD_FIRST];
+    const b = rows[TREAD_FIRST + 1];
+    for (let y = TREAD_FIRST; y <= TREAD_LAST; y++) out[y] = (y - TREAD_FIRST) % 2 ? a : b;
+  }
+  return out;
+}
+
+function shiftRow(row, n) {
+  const pad = '.'.repeat(Math.abs(n));
+  return n > 0 ? (pad + row).slice(0, row.length) : (row + pad).slice(-n);
+}
+
+// Pre-rendered 1x frames, created when first needed.
+const frames = new Map();
+
+function renderToCanvas(rows, palette) {
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_WIDTH;
   canvas.height = SPRITE_HEIGHT;
   const ctx = canvas.getContext('2d');
-  const grid = toColorGrid(PEUGEOT_ROWS, palette);
+  const grid = toColorGrid(rows, palette);
   for (let y = 0; y < SPRITE_HEIGHT; y++) {
     for (let x = 0; x < SPRITE_WIDTH; x++) {
       const c = grid[y][x];
@@ -161,9 +211,17 @@ function renderToCanvas(palette) {
   return canvas;
 }
 
-function getImages() {
-  if (!images) images = { normal: renderToCanvas(PALETTE), brake: renderToCanvas(BRAKE_PALETTE) };
-  return images;
+function getFrame(braking, frame) {
+  const roll = Math.max(-2, Math.min(2, Math.round(frame.roll || 0)));
+  const tread = frame.tread ? 1 : 0;
+  const bounce = frame.bounce ? 1 : 0;
+  const key = `${braking ? 1 : 0}${roll}${tread}${bounce}`;
+  let img = frames.get(key);
+  if (!img) {
+    img = renderToCanvas(frameRows({ roll, tread, bounce }), braking ? BRAKE_PALETTE : PALETTE);
+    frames.set(key, img);
+  }
+  return img;
 }
 
 /**
@@ -172,11 +230,12 @@ function getImages() {
  * @param x             left edge in canvas pixels
  * @param y             top edge in canvas pixels
  * @param scale         size multiplier (whole numbers keep pixels crisp)
- * @param wobbleOffset  sideways shake in sprite pixels (see app.js)
+ * @param wobbleOffset  sideways shift in sprite pixels
  * @param braking       true lights up the brake lights
+ * @param frame         { roll, tread, bounce } animation frame (carmotion.js)
  */
-export function drawPeugeot(ctx, x, y, scale, wobbleOffset = 0, braking = false) {
-  const img = getImages();
+export function drawPeugeot(ctx, x, y, scale, wobbleOffset = 0, braking = false, frame = {}) {
+  const img = getFrame(braking, frame);
   ctx.imageSmoothingEnabled = false;
   const dx = Math.round(x + wobbleOffset * scale);
   const dy = Math.round(y);
@@ -187,10 +246,11 @@ export function drawPeugeot(ctx, x, y, scale, wobbleOffset = 0, braking = false)
 
   // Brake glow: a red halo behind each tail light.
   if (braking) {
+    const by = (22 + (frame.bounce ? 1 : 0)) * scale;
     ctx.fillStyle = 'rgba(255, 40, 40, 0.28)';
-    ctx.fillRect(dx, dy + 22 * scale, 30 * scale, 13 * scale);
-    ctx.fillRect(dx + 66 * scale, dy + 22 * scale, 30 * scale, 13 * scale);
+    ctx.fillRect(dx, dy + by, 30 * scale, 13 * scale);
+    ctx.fillRect(dx + 66 * scale, dy + by, 30 * scale, 13 * scale);
   }
 
-  ctx.drawImage(braking ? img.brake : img.normal, dx, dy, SPRITE_WIDTH * scale, SPRITE_HEIGHT * scale);
+  ctx.drawImage(img, dx, dy, SPRITE_WIDTH * scale, SPRITE_HEIGHT * scale);
 }

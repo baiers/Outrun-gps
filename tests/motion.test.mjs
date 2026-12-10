@@ -1,0 +1,161 @@
+// Unit tests for the arcade feel: the car's motion (carmotion.js), its
+// animation frames (peugeot.js), the speed bar (hud.js) and the distant
+// hills (sky.js). Run with: node --test tests/*.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CAR_MOTION } from '../js/config.js';
+import { CarMotion, bumpHash } from '../js/carmotion.js';
+import { PEUGEOT_ROWS, SPRITE_HEIGHT, SPRITE_WIDTH, TYRE_TOP, frameRows } from '../js/peugeot.js';
+import { revSegmentsLit } from '../js/hud.js';
+import { hillHeight } from '../js/sky.js';
+
+const DT = 1 / 30;
+
+/** Runs the motion for `seconds` at a speed (m/s) and turn rate (deg/s). */
+function drive(motion, seconds, speed, degPerSecond, start = 0) {
+  let heading = start;
+  let out = null;
+  const frames = [];
+  for (let t = 0; t < seconds; t += DT) {
+    out = motion.step(DT, speed, heading);
+    frames.push(out);
+    heading += degPerSecond * DT;
+  }
+  return { last: out, frames, heading };
+}
+
+test('CarMotion: straight road, no lean, no slide', () => {
+  const m = new CarMotion();
+  const { last } = drive(m, 3, 14, 0);
+  assert.equal(last.roll, 0);
+  assert.equal(last.slide, 0);
+});
+
+test('CarMotion: a right turn leans the roof left and swings the car out left', () => {
+  const m = new CarMotion();
+  // City corner: 25 km/h, 90 degrees in 2.5 s (about 0.63 rad/s, 4.4 m/s^2).
+  const { last } = drive(m, 1.5, 7, 36);
+  assert.equal(last.roll, -2, 'full lean to the left');
+  assert.ok(last.slide <= -CAR_MOTION.slidePixels + 1, `slide ${last.slide}`);
+  // And a left turn the other way.
+  const left = drive(new CarMotion(), 1.5, 7, -36).last;
+  assert.equal(left.roll, 2);
+  assert.ok(left.slide >= CAR_MOTION.slidePixels - 1);
+});
+
+test('CarMotion: a gentle sweep leans less than a sharp corner', () => {
+  // Motorway bend: 110 km/h on a 1 km radius is about 1.7 deg/s.
+  const { last } = drive(new CarMotion(), 3, 30.5, 1.75);
+  assert.equal(last.roll, -1);
+});
+
+test('CarMotion: a jump in heading is not a corner', () => {
+  const m = new CarMotion();
+  drive(m, 1, 10, 0);
+  const out = m.step(DT, 10, 120); // the route changed under the car
+  assert.equal(out.roll, 0);
+  assert.equal(m.yawRate, 0);
+});
+
+test('CarMotion: heading across north (359 -> 1) is a small right turn', () => {
+  const m = new CarMotion();
+  drive(m, 1, 10, 0, 359);
+  m.step(DT, 10, 359.5);
+  m.step(DT, 10, 0.5);
+  assert.ok(m.yawRate > 0 && m.yawRate < 1, `yaw ${m.yawRate}`);
+});
+
+test('CarMotion: tyres roll only when moving, and never strobe', () => {
+  const parked = drive(new CarMotion(), 2, 0, 0).frames;
+  assert.ok(parked.every((f) => f.tread === 0 && f.bounce === 0), 'standing still: nothing moves');
+  const fast = drive(new CarMotion(), 2, 40, 0).frames;
+  let swaps = 0;
+  for (let i = 1; i < fast.length; i++) if (fast[i].tread !== fast[i - 1].tread) swaps++;
+  assert.ok(swaps > 0, 'tread rolls');
+  assert.ok(swaps <= CAR_MOTION.treadMaxRate * 2 + 1, `at most treadMaxRate swaps a second (${swaps} in 2 s)`);
+});
+
+test('CarMotion: bumps come and go, more of them at speed', () => {
+  const count = (speed) => drive(new CarMotion(), 20, speed, 0).frames.filter((f) => f.bounce).length;
+  const slow = count(4);
+  const fast = count(25);
+  assert.ok(fast > slow, `fast ${fast} > slow ${slow}`);
+  assert.ok(fast < 600 * 0.5, 'the body is not down all the time');
+  for (let n = 0; n < 50; n++) {
+    const h = bumpHash(n);
+    assert.ok(h >= 0 && h < 1);
+    assert.equal(h, bumpHash(n), 'repeatable');
+  }
+});
+
+test('frameRows: every frame keeps the sprite size', () => {
+  for (const roll of [-2, -1, 0, 1, 2]) {
+    for (const tread of [0, 1]) {
+      for (const bounce of [0, 1]) {
+        const rows = frameRows({ roll, tread, bounce });
+        assert.equal(rows.length, SPRITE_HEIGHT);
+        assert.ok(rows.every((r) => r.length === SPRITE_WIDTH), `width ${roll}/${tread}/${bounce}`);
+      }
+    }
+  }
+  assert.deepEqual(frameRows(), PEUGEOT_ROWS, 'frame 0 is the plain car');
+});
+
+test('frameRows: bounce lowers the body, the tyres stay', () => {
+  const rows = frameRows({ bounce: 1 });
+  assert.equal(rows[0], '.'.repeat(SPRITE_WIDTH));
+  assert.equal(rows[1], PEUGEOT_ROWS[0]);
+  for (let y = TYRE_TOP; y < SPRITE_HEIGHT; y++) assert.equal(rows[y], PEUGEOT_ROWS[y]);
+});
+
+test('frameRows: tread swaps the tyre stripes', () => {
+  const rows = frameRows({ tread: 1 });
+  assert.notEqual(rows[TYRE_TOP], PEUGEOT_ROWS[TYRE_TOP]);
+  assert.equal(rows[TYRE_TOP], PEUGEOT_ROWS[TYRE_TOP + 1]);
+  assert.equal(rows[TYRE_TOP + 1], PEUGEOT_ROWS[TYRE_TOP]);
+  for (let y = 0; y < TYRE_TOP; y++) assert.equal(rows[y], PEUGEOT_ROWS[y]);
+});
+
+test('frameRows: roll moves the roof most and the bumper not at all', () => {
+  const rows = frameRows({ roll: 2 });
+  const firstSolid = (r) => r.search(/[^.]/);
+  assert.equal(firstSolid(rows[2]) - firstSolid(PEUGEOT_ROWS[2]), 2, 'roof 2 px right');
+  assert.equal(firstSolid(rows[30]) - firstSolid(PEUGEOT_ROWS[30]), 1, 'boot 1 px right');
+  assert.equal(rows[50], PEUGEOT_ROWS[50], 'bumper stays');
+  const one = frameRows({ roll: -1 });
+  assert.equal(firstSolid(one[2]) - firstSolid(PEUGEOT_ROWS[2]), -1, 'roof 1 px left');
+  assert.equal(one[30], PEUGEOT_ROWS[30], 'boot stays at a small lean');
+});
+
+test('revSegmentsLit fills the speed bar with speed', () => {
+  assert.equal(revSegmentsLit(null), 0);
+  assert.equal(revSegmentsLit(0), 0);
+  assert.equal(revSegmentsLit(-3), 0);
+  const city = revSegmentsLit(50 / 3.6);
+  const motorway = revSegmentsLit(110 / 3.6);
+  assert.ok(city > 0 && motorway > city);
+  assert.equal(revSegmentsLit(200 / 3.6), revSegmentsLit(130 / 3.6), 'full at 130 km/h');
+});
+
+test('hillHeight: low hills, all the way round', () => {
+  for (let az = -180; az <= 540; az += 7) {
+    for (const layer of [0, 1]) {
+      const h = hillHeight(az, layer);
+      assert.ok(h > 0 && h < 0.08, `layer ${layer} at ${az}: ${h}`);
+      // Periodic: the same hills when you come back round.
+      assert.ok(Math.abs(h - hillHeight(az + 360, layer)) < 1e-9);
+    }
+  }
+});
+
+test('cloudShape: flat bottom, two tones, cached', async () => {
+  const { cloudShape } = await import('../js/sky.js');
+  const a = cloudShape(120, 3);
+  assert.equal(a, cloudShape(120, 3), 'same object from the cache');
+  assert.ok(a.runs.length > 20);
+  assert.ok(a.runs.every(([y, x0, x1]) => y >= 0 && y < a.height && x0 >= 0 && x1 <= a.width && x1 > x0));
+  assert.ok(a.runs.some((r) => r[3]) && a.runs.some((r) => !r[3]), 'lit top and shaded bottom');
+  const bottom = Math.max(...a.runs.map((r) => r[0]));
+  assert.ok(bottom < a.height, 'room under the flat bottom');
+  assert.notDeepEqual(cloudShape(120, 4).runs, a.runs, 'another seed, another cloud');
+});

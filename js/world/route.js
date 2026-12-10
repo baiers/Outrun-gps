@@ -172,7 +172,7 @@ export function laneOffset(width, laneW) {
 
 /**
  * Meshes for the route: { key, origin, roads, overlay, markings } where
- * roads is the plain road surface, overlay the stripe in your lane (drawn
+ * roads is the plain road surface (roads layout, mesh.js), overlay the stripe in your lane (drawn
  * half transparent) and markings the chequered finish line.
  */
 export function buildRouteMesh(path, { stripe = true, goal = true } = {}) {
@@ -192,7 +192,9 @@ export function buildRouteMesh(path, { stripe = true, goal = true } = {}) {
       const end = s === n - 1 ? n - 1 : s;
       const rx = xs.slice(start, end + 1);
       const ry = ys.slice(start, end + 1);
-      ribbon(roads, rx, ry, widthOf(start), MAT.road);
+      // Distance along the route, for the speed bands.
+      const cum = Array.from(path.cum.slice(start, end + 1));
+      ribbon(roads, rx, ry, widthOf(start), MAT.road, { cum });
       start = s;
     }
   }

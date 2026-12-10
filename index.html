@@ -50,8 +50,11 @@
     <div class="hud-badges" id="hud-badges"></div>
 
     <div class="hud-speed panel" id="hud-speed">
-      <span class="hud-speed-value" id="hud-speed-value">0</span>
-      <span class="hud-speed-unit" id="hud-speed-unit">KM/T</span>
+      <div class="hud-speed-row">
+        <span class="hud-speed-value" id="hud-speed-value">0</span>
+        <span class="hud-speed-unit" id="hud-speed-unit">KM/T</span>
+      </div>
+      <div class="hud-revbar" id="hud-revbar" aria-hidden="true"></div>
     </div>
 
     <div class="hud-fps" id="hud-fps" hidden></div>
@@ -151,6 +154,7 @@
           <button class="btn" type="button" data-value="low">Lav</button>
           <button class="btn" type="button" data-value="medium">Mellem</button>
           <button class="btn" type="button" data-value="high">Høj</button>
+          <button class="btn" type="button" data-value="arcade">Arkade</button>
         </div>
         <div class="label">Rute</div>
         <div class="seg" id="set-route">

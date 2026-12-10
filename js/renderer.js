@@ -9,8 +9,10 @@
  *           to the screen with hard pixel edges: the 16-bit look, and cheap
  *           enough for a phone.
  *   #car    the Peugeot sprite at the phone's real pixel density. Its size
- *           and position come from the 3D camera (a 405 is 1.72 m wide), its
- *           wobble is a CSS transform so it is not redrawn every frame.
+ *           and position come from the 3D camera (a 405 is 1.72 m wide). It
+ *           is redrawn only when its animation frame changes (rolling
+ *           tyres, bumps, leaning in corners: carmotion.js); the swing out
+ *           of a corner is a CSS transform.
  *
  * If WebGL is not available the old pseudo-3D road (road.js) draws into
  * #scene instead, as in version 1.0.
@@ -119,14 +121,15 @@ export class Renderer {
     this.carCanvas.height = SPRITE_HEIGHT * carScale;
     this.carCanvas.style.width = `${(SPRITE_WIDTH * carScale) / dpr}px`;
     this.carCanvas.style.height = `${(SPRITE_HEIGHT * carScale) / dpr}px`;
-    this.lastBraking = null; // force a redraw
+    this.lastBraking = null; // force a redraw (frame key)
   }
 
   /**
    * Draws one frame.
    * @param view  { pose (world/pose.js CarPose), arrow: { x, y, icon } | null,
    *                legacy: { position, source, goalSegment } }
-   * @param car   { wobble (sprite px), braking (bool) }
+   * @param car   { braking (bool), roll, tread, bounce, slide (sprite px) }
+   *              from carmotion.js
    * @param dt    seconds since the previous frame
    */
   draw(view, car, dt) {
@@ -144,13 +147,16 @@ export class Renderer {
       this.road.render(this.sceneCtx, W, H, view.legacy, dt);
     }
 
-    if (car.braking !== this.lastBraking) {
+    // The sprite is only redrawn when its frame changes (carmotion.js).
+    const frame = { roll: car.roll || 0, tread: car.tread || 0, bounce: car.bounce || 0 };
+    const frameKey = `${car.braking ? 1 : 0}${frame.roll}${frame.tread}${frame.bounce}`;
+    if (frameKey !== this.lastBraking) {
       this.carCtx.clearRect(0, 0, this.carCanvas.width, this.carCanvas.height);
-      drawPeugeot(this.carCtx, 0, 0, this.carScale, 0, car.braking);
-      this.lastBraking = car.braking;
+      drawPeugeot(this.carCtx, 0, 0, this.carScale, 0, car.braking, frame);
+      this.lastBraking = frameKey;
     }
-    // Wobble in CSS pixels; rounded to whole sprite pixels for the retro feel.
-    const px = (Math.round(car.wobble) * this.carScale) / this.carDpr;
+    // The swing out of a corner, in whole sprite pixels for the retro feel.
+    const px = (Math.round(car.slide || 0) * this.carScale) / this.carDpr;
     const transform = `translateX(calc(-50% + ${px}px))`;
     if (transform !== this.lastCarTransform) {
       this.carCanvas.style.transform = transform;

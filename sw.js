@@ -16,7 +16,7 @@
  * (or right away when no trip is running).
  */
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CACHE = `outrun-v${VERSION}`;
 
 // Every file the app needs, relative to this file.
@@ -38,6 +38,7 @@ const APP_FILES = [
   'js/screens.js',
   'js/sky.js',
   'js/sun.js',
+  'js/carmotion.js',
   'js/sprites.js',
   'js/state.js',
   'js/utils.js',
