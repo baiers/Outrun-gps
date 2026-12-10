@@ -221,9 +221,12 @@ const scenarios = {
         return o.app.smoother.position > 8900 && o.world.hasTileAt(here.lat, here.lon);
       }, null, { timeout: 20000 });
       assert(t.calls.overpass > callsBefore, 'map tiles downloaded');
-      await sleep(1500);
+      // Driving on, the tiles ahead are already there: the badge goes away.
+      await page.waitForFunction(() => !document.getElementById('hud-badges').textContent.includes('KORT'), null, { timeout: 15000 })
+        .catch(() => {});
+      await sleep(3000);
       w = await look();
-      assert(!w.badges.includes('KORT'), `no map badge once tiles are in (${w.badges})`);
+      assert(!w.badges.includes('KORT') && w.here, `map loaded under the car while driving on (${w.badges})`);
 
       // Camera setting through the settings screen, kept across a restart.
       await page.mouse.click(457, 250);

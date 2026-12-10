@@ -121,13 +121,22 @@ export class WorldManager {
     let keep;
     if (this.prepared && Number.isFinite(focus.along)) {
       const a = focus.along;
-      needed = tilesAlongRoute(this.prepared, a - WORLD.behindMetres, a + WORLD.aheadMetres);
       keep = tilesAlongRoute(this.prepared, a - WORLD.behindMetres - 300, a + WORLD.aheadMetres + 800);
+      // Download order: the tile under the car first, then the ones ahead;
+      // tiles behind count three times their distance.
+      const rank = new Map();
+      const put = (t, r) => {
+        if (!rank.has(t.key) || r < rank.get(t.key).r) rank.set(t.key, { t, r });
+      };
+      for (const t of tilesAlongRoute(this.prepared, a - WORLD.behindMetres, a + WORLD.aheadMetres)) {
+        put(t, t.along >= a ? t.along - a : (a - t.along) * 3);
+      }
       // Also the tiles right around the car (in case it left the route).
       for (const t of tilesAround(focus.lat, focus.lon, 200)) {
-        if (!needed.some((n) => n.key === t.key)) needed.unshift(t);
+        put(t, distanceToTile(focus.lat, focus.lon, t.ty, t.tx) * 2);
         keep.push(t);
       }
+      needed = [...rank.values()].sort((x, y) => x.r - y.r).map((x) => x.t);
     } else {
       needed = tilesAround(focus.lat, focus.lon, WORLD.freeRadiusMetres)
         .map((t) => ({ ...t, d: distanceToTile(focus.lat, focus.lon, t.ty, t.tx) }))
