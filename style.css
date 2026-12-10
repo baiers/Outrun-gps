@@ -275,7 +275,7 @@ input {
 }
 
 .badge.warn {
-  background: #ff5555;
+  background: #c4002a; /* white on this red: contrast above 4.5:1 */
   color: #fff;
 }
 

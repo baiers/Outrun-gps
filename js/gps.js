@@ -95,7 +95,7 @@ export class GpsService {
       return;
     }
     if (this.watchId != null) return;
-    this.setStatus(this.lastFix ? 'searching' : 'starting');
+    if (Date.now() - this.lastFixAt > GPS.lostAfterMs) this.setStatus(this.lastFix ? 'searching' : 'starting');
     try {
       this.watchId = this.geo.watchPosition(
         (pos) => this.onPosition(pos),
@@ -103,7 +103,8 @@ export class GpsService {
         GPS.watchOptions,
       );
     } catch (err) {
-      log.error('watchPosition failed', err);
+      log.warn('watchPosition failed', err);
+      this.watchId = null;
       this.scheduleRetry();
     }
     clearInterval(this.watchdog);
@@ -148,25 +149,33 @@ export class GpsService {
       this.setStatus('denied');
       return;
     }
-    // POSITION_UNAVAILABLE (2) or TIMEOUT (3): keep trying.
+    // POSITION_UNAVAILABLE (2) or TIMEOUT (3). Often a hiccup: the watch
+    // keeps running and the next fix clears it. Only say "searching" when
+    // positions have actually stopped, and restart the watch if they do
+    // not come back within GPS.retryAfterMs.
     log.warn('GPS error', err && err.code, err && err.message);
-    this.setStatus('searching');
+    if (Date.now() - this.lastFixAt > 3000) this.setStatus('searching');
     this.scheduleRetry();
   }
 
+  /** In 5 s: if no fix arrived meanwhile, restart watchPosition from scratch. */
   scheduleRetry() {
     if (this.retryTimer) return;
-    if (this.watchId != null && this.geo) this.geo.clearWatch(this.watchId);
-    this.watchId = null;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (this.status !== 'off' && this.status !== 'denied') this.start();
+      if (this.status === 'off' || this.status === 'denied' || this.status === 'unsupported') return;
+      if (Date.now() - this.lastFixAt < GPS.retryAfterMs) return; // fixes are flowing again
+      if (this.watchId != null && this.geo) this.geo.clearWatch(this.watchId);
+      this.watchId = null;
+      this.start();
     }, GPS.retryAfterMs);
   }
 
   checkLost() {
-    if (this.status === 'ok' && Date.now() - this.lastFixAt > GPS.lostAfterMs) {
-      this.setStatus('searching');
+    if (this.watchId == null && !this.retryTimer) return;
+    if (Date.now() - this.lastFixAt > GPS.lostAfterMs) {
+      if (this.status === 'ok') this.setStatus('searching');
+      this.scheduleRetry(); // the watch may have died silently
     }
   }
 }

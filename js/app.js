@@ -380,9 +380,18 @@ function navOnFix(fix, now) {
   if (nav.offRoute && !wasOff) app.smoother.detach();
   app.smoother.onFix(nav.offRoute ? null : along, fix.speed, now);
 
-  const toGoal = haversine(fix, nav.destination);
+  // Arrived when we reach the end of the route. The searched place itself
+  // may lie away from the road (a park, a big building), so the route end
+  // counts as well as the place.
+  const pts = nav.prepared.pts;
+  const toRouteEnd = haversine(fix, pts[pts.length - 1]);
+  const toPlace = haversine(fix, nav.destination);
   const leftOnRoute = nav.prepared.length - along;
-  if (toGoal < NAV.arrivalRadius || (!nav.offRoute && leftOnRoute < NAV.arrivalRadius && toGoal < 150)) {
+  if (
+    toRouteEnd < NAV.arrivalRadius ||
+    toPlace < NAV.arrivalRadius ||
+    (!nav.offRoute && leftOnRoute < NAV.arrivalRadius)
+  ) {
     arrive();
     return;
   }

@@ -1,0 +1,19 @@
+{
+  "name": "Outrun GPS",
+  "short_name": "OutrunGPS",
+  "description": "GPS-navigator i 16-bit Outrun-stil",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "lang": "da",
+  "background_color": "#000000",
+  "theme_color": "#1a0033",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
