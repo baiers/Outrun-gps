@@ -77,6 +77,7 @@ export class Screens {
       });
     };
     seg('set-theme', 'theme', String);
+    seg('set-camera', 'camera', String);
     seg('set-units', 'units', String);
     seg('set-fps', 'fps', Number);
     seg('set-showfps', 'showFps', (v) => v === 'true');
@@ -291,6 +292,7 @@ export class Screens {
       }
     };
     mark('set-theme', settings.theme);
+    mark('set-camera', settings.camera);
     mark('set-units', settings.units);
     mark('set-fps', settings.fps);
     mark('set-showfps', settings.showFps);
@@ -301,6 +303,7 @@ export class Screens {
       `OUTRUN GPS v${APP_VERSION}`,
       'Kortdata og ruter: © OpenStreetMap-bidragydere (ODbL).',
       'Ruteberegning: FOSSGIS OSRM. Adressesøgning: Photon af Komoot.',
+      '3D-verden: OpenStreetMap-data via Overpass API. Bygningshøjder er ofte anslået.',
       'Skrifttype: Press Start 2P af CodeMan38 (SIL Open Font License).',
       'Ingen sporing, ingen cookies. Alt gemmes kun på din telefon.',
     ];

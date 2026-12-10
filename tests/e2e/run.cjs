@@ -4,9 +4,10 @@
  *   NODE_PATH=$(npm root -g) node tests/e2e/run.cjs            all scenarios
  *   NODE_PATH=$(npm root -g) node tests/e2e/run.cjs journey    one scenario
  *
- * Scenarios: journey, realgps, offline, lifecycle. The 30 minute soak test
- * is separate (soak.cjs). Routing and search answers are recorded fixtures,
- * so the tests never call the public servers.
+ * Scenarios: journey, realgps, offline, lifecycle, crash, world, mapfail,
+ * nogl. The 30 minute soak test is separate (soak.cjs). Routing and search
+ * answers are recorded fixtures and map data comes from the seeded demo
+ * world or a made-up city (lib.cjs), so the tests never call public servers.
  */
 
 const { openApp, appState, waitForState, startTrip, routePoints, assert } = require('./lib.cjs');
@@ -172,6 +173,134 @@ const scenarios = {
       // Android may kill the app: a reload must resume the trip.
       await page.reload();
       await waitForState(page, 'NAVIGATING');
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+    } finally {
+      await t.close();
+    }
+  },
+
+  /** The 3D world: seeded tiles, right lane, streaming, camera setting, GPU context loss. */
+  async world() {
+    const t = await openApp({ demo: true, route: 'roskilde' });
+    const { page } = t;
+    const look = () => page.evaluate(() => {
+      const o = window.__outrun;
+      const here = o.world.proj.toLatLon(o.pose.x, o.pose.y);
+      return {
+        mode: o.renderer.mode,
+        loaded: o.world.loaded.size,
+        here: o.world.hasTileAt(here.lat, here.lon),
+        offset: o.pose.offset,
+        badges: document.getElementById('hud-badges').textContent,
+      };
+    });
+    try {
+      await waitForState(page, 'HOME');
+      await sleep(2500);
+      let w = await look();
+      assert(w.mode === 'gl', 'WebGL renderer in use');
+      assert(w.loaded > 0 && w.here, `seeded demo tiles under the car (${w.loaded})`);
+
+      await startTrip(page, 'Roskilde');
+      await sleep(4000);
+      w = await look();
+      assert(w.offset > 1, `car keeps to the right (${w.offset.toFixed(2)} m)`);
+      const matched = await page.evaluate(() => window.__outrun.world.path.matched);
+      assert(matched > 0, `route matched to OSM ways (${matched})`);
+
+      // Jump 9 km ahead, outside the seeded area: tiles stream from Overpass.
+      const callsBefore = t.calls.overpass;
+      await page.evaluate(() => {
+        const g = window.__outrun.app.gps;
+        g.along = 9000;
+        g.prevFix = null; // skip the glitch filter for this jump
+      });
+      await page.waitForFunction(() => {
+        const o = window.__outrun;
+        const here = o.world.proj.toLatLon(o.pose.x, o.pose.y);
+        return o.app.smoother.position > 8900 && o.world.hasTileAt(here.lat, here.lon);
+      }, null, { timeout: 20000 });
+      assert(t.calls.overpass > callsBefore, 'map tiles downloaded');
+      await sleep(1500);
+      w = await look();
+      assert(!w.badges.includes('KORT'), `no map badge once tiles are in (${w.badges})`);
+
+      // Camera setting through the settings screen, kept across a restart.
+      await page.mouse.click(457, 250);
+      await sleep(300);
+      await page.click('#btn-stop');
+      await page.click('#btn-stop-yes');
+      await waitForState(page, 'HOME');
+      await page.click('#hud-gear');
+      await waitForState(page, 'SETTINGS');
+      await page.click('#set-camera button[data-value="low"]');
+      assert(await page.evaluate(() => window.__outrun.renderer.presetName === 'low'), 'camera preset applied');
+      await page.click('#btn-settings-back');
+      await page.reload();
+      await waitForState(page, 'HOME');
+      assert(await page.evaluate(() => window.__outrun.renderer.presetName === 'low'), 'camera preset kept');
+
+      // Losing the GPU context (Android does this) must not break the app.
+      await page.evaluate(() => {
+        const ext = document.getElementById('scene').getContext('webgl').getExtension('WEBGL_lose_context');
+        window.__lose = ext;
+        ext.loseContext();
+      });
+      await sleep(1000);
+      await page.evaluate(() => window.__lose.restoreContext());
+      await sleep(2500);
+      w = await look();
+      assert(w.loaded > 0 && w.here, `tiles back after context restore (${w.loaded})`);
+      const pixel = await page.evaluate(() => {
+        const c = document.getElementById('scene');
+        const gl = c.getContext('webgl');
+        const px = new Uint8Array(4);
+        window.__outrun.renderer.draw({ pose: window.__outrun.pose, legacy: null }, { wobble: 0, braking: false }, 0);
+        gl.readPixels(c.width >> 1, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return Array.from(px);
+      });
+      assert(pixel[3] > 0, `scene drawn after restore (${pixel})`);
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+    } finally {
+      await t.close();
+    }
+  },
+
+  /** The map server keeps failing: the trip goes on with the route road only. */
+  async mapfail() {
+    const t = await openApp({ demo: true, route: 'roskilde', overpass: 'fail' });
+    const { page } = t;
+    try {
+      await waitForState(page, 'HOME');
+      await startTrip(page, 'Roskilde');
+      await page.evaluate(() => {
+        const g = window.__outrun.app.gps;
+        g.along = 9000;
+        g.prevFix = null;
+      });
+      await page.waitForFunction(() => document.getElementById('hud-badges').textContent.includes('INGEN KORTDATA'), null, { timeout: 20000 });
+      assert(t.calls.overpass > 0, 'tried the map server');
+      const p1 = await page.evaluate(() => window.__outrun.app.smoother.position);
+      await sleep(3000);
+      const p2 = await page.evaluate(() => window.__outrun.app.smoother.position);
+      assert(p2 > p1, `still driving without map data (${p1} -> ${p2})`);
+      assert((await appState(page)) === 'NAVIGATING', 'still navigating');
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+    } finally {
+      await t.close();
+    }
+  },
+
+  /** No WebGL at all: the classic pseudo-3D road takes over. */
+  async nogl() {
+    const t = await openApp({ demo: true, args: ['--disable-webgl', '--disable-3d-apis'] });
+    const { page } = t;
+    try {
+      await waitForState(page, 'HOME');
+      assert(await page.evaluate(() => window.__outrun.renderer.mode === 'legacy'), 'legacy renderer');
+      await startTrip(page, 'Valby Langgade');
+      await sleep(3000);
+      assert(await page.isVisible('#hud-instr'), 'instruction visible');
       assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
     } finally {
       await t.close();

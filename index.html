@@ -17,8 +17,9 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- The game-like scene: 3D road (scene), the car, and the scanline overlay -->
+  <!-- The game-like scene: sky and sun, the 3D world (scene), the car, and the scanline overlay -->
   <div id="stage">
+    <canvas id="sky" aria-hidden="true"></canvas>
     <canvas id="scene" aria-hidden="true"></canvas>
     <canvas id="car" aria-hidden="true"></canvas>
     <div id="scanlines"></div>
@@ -145,6 +146,12 @@
       <div class="settings-grid">
         <div class="label">Tema</div>
         <div class="seg" id="set-theme"></div>
+        <div class="label">Kamera</div>
+        <div class="seg" id="set-camera">
+          <button class="btn" type="button" data-value="low">Lav</button>
+          <button class="btn" type="button" data-value="medium">Mellem</button>
+          <button class="btn" type="button" data-value="high">Høj</button>
+        </div>
         <div class="label">Enheder</div>
         <div class="seg" id="set-units">
           <button class="btn" type="button" data-value="metric">KM</button>

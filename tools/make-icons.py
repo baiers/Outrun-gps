@@ -70,15 +70,16 @@ def draw_icon(size, safe=1.0):
         for x in range(round(32 - half), round(32 + half)):
             if 0 <= x < g:
                 px[x, y] = ROAD
-    # Car (sprite is 96x56; draw at half size = 48x28)
-    car = Image.new('RGBA', (96, 56), (0, 0, 0, 0))
+    # Car: the sprite drawn at half size
+    sw, sh = len(ROWS[0]), len(ROWS)
+    car = Image.new('RGBA', (sw, sh), (0, 0, 0, 0))
     cp = car.load()
     for y, row in enumerate(ROWS):
         for x, ch in enumerate(row):
             if ch in PALETTE:
                 cp[x, y] = hex_rgb(PALETTE[ch]) + (255,)
-    car = car.resize((48, 28), Image.NEAREST)
-    img.paste(car, (8, 34), car)
+    car = car.resize((sw // 2, sh // 2), Image.NEAREST)
+    img.paste(car, ((g - sw // 2) // 2, g - sh // 2 - 1), car)
 
     if safe < 1.0:
         inner = round(g * safe)

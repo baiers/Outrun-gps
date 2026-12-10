@@ -47,6 +47,9 @@ export function buildRouteUrl(from, to, heading = null) {
     geometries: 'geojson',
     steps: 'true',
     alternatives: 'false',
+    // OSM node ids along the route: used to look up the real road's width
+    // and lanes in the map data (js/world).
+    annotations: 'nodes',
   });
   if (Number.isFinite(heading)) params.set('bearings', `${Math.round((heading + 360) % 360)},60;`);
   return `${API.routingBase}/route/v1/driving/${coords}?${params}`;
@@ -96,14 +99,32 @@ export function normalizeOsrm(json) {
       });
     });
   });
+  const geometry = r.geometry.coordinates.map(([lon, lat]) => [round6(lon), round6(lat)]);
   return {
     version: 1,
     provider: 'osrm',
     distance: r.distance,
     duration: r.duration,
-    geometry: r.geometry.coordinates.map(([lon, lat]) => [round6(lon), round6(lat)]),
+    geometry,
+    nodes: routeNodes(r, geometry.length),
     steps,
   };
+}
+
+/**
+ * OSM node id for every point of the route line, or null when OSRM did not
+ * send them (or they do not line up with the line).
+ */
+function routeNodes(r, count) {
+  const nodes = [];
+  for (const leg of r.legs || []) {
+    const ids = leg.annotation && leg.annotation.nodes;
+    if (!Array.isArray(ids)) return null;
+    // Legs share their meeting point; skip it the second time.
+    const start = nodes.length && nodes[nodes.length - 1] === ids[0] ? 1 : 0;
+    for (let i = start; i < ids.length; i++) nodes.push(ids[i]);
+  }
+  return nodes.length === count ? nodes : null;
 }
 
 // ===========================================================================
@@ -186,6 +207,8 @@ export function prepareRoute(route) {
   const prepared = {
     route,
     pts,
+    // OSM node id per point (null for routes saved before v1.1).
+    nodes: Array.isArray(route.nodes) && route.nodes.length === n ? route.nodes : null,
     cum,
     segBearing,
     length,

@@ -67,6 +67,7 @@ input {
   overflow: hidden;
 }
 
+#sky,
 #scene {
   position: absolute;
   inset: 0;
@@ -80,7 +81,7 @@ input {
 #car {
   position: absolute;
   left: 50%;
-  bottom: 2.5%;
+  bottom: 2.5%; /* the 3D renderer sets top instead, from the camera */
   transform: translateX(-50%);
   image-rendering: pixelated;
   image-rendering: crisp-edges;

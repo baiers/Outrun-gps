@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -106,6 +106,63 @@ export const ROAD = {
 };
 
 // ---------------------------------------------------------------------------
+// The 3D world built from OpenStreetMap (js/world/*)
+// ---------------------------------------------------------------------------
+export const WORLD = {
+  // Map data is loaded in tiles of this size in degrees (about 550 x 500 m
+  // in Denmark). A tile is the unit of download, cache and GPU upload.
+  tileLat: 0.005,
+  tileLon: 0.008,
+  // Tiles closer than this to the route are loaded (metres).
+  corridorMetres: 250,
+  // How far ahead along the route tiles are loaded, and how far behind they
+  // are kept (metres).
+  aheadMetres: 2500,
+  behindMetres: 400,
+  // Without a route: tiles within this radius of the car (metres).
+  freeRadiusMetres: 650,
+  // At most this many tiles are kept on the GPU; the farthest go first.
+  maxTiles: 40,
+  // Tiles asked for in one Overpass request.
+  batchTiles: 4,
+  // Overpass API servers, tried in order. Fair use: one request at a time.
+  overpass: [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ],
+  timeoutMs: 40000,
+  minIntervalMs: 1500,
+  // Waits after failed downloads (ms), the last value repeats.
+  retryMs: [5000, 15000, 30000, 60000],
+  // Downloaded tiles are kept on the phone this long, at most this many.
+  cacheDays: 30,
+  cacheMaxTiles: 600,
+  // Bump when the stored tile format changes; old cached tiles are refetched.
+  dataVersion: 1,
+  // Lane width used for the route road before the real road has loaded.
+  defaultLaneWidth: 3.25,
+};
+
+// Chase camera behind the car. Distances in metres, field of view in degrees
+// (vertical). `ahead` is the point on the road the camera looks at.
+export const CAMERA = {
+  presets: {
+    low: { height: 2.1, back: 6.5, ahead: 34, fov: 48 },
+    medium: { height: 4.2, back: 9.5, ahead: 42, fov: 50 },
+    high: { height: 13, back: 21, ahead: 60, fov: 52 },
+  },
+  near: 0.8,
+  far: 900,
+  // Fog: everything fades into the horizon colour between these distances.
+  fogStart: 160,
+  fogEnd: 780,
+  // How quickly the camera turns after the car (seconds to catch up).
+  headingLag: 0.35,
+  // The car sprite is drawn the size of a 405: 1.72 m wide.
+  carWidthMetres: 1.72,
+};
+
+// ---------------------------------------------------------------------------
 // Rendering and performance
 // ---------------------------------------------------------------------------
 export const RENDER = {
@@ -133,6 +190,7 @@ export const DEFAULT_SETTINGS = {
   fps: 30,           // 30 | 60
   showFps: false,
   demo: false,       // simulate GPS instead of using the real one
+  camera: 'medium',  // 'low' | 'medium' | 'high'
 };
 
 // ---------------------------------------------------------------------------
@@ -154,6 +212,18 @@ export const THEMES = {
     text: '#ffffff',
     panel: 'rgba(0, 0, 0, 0.62)',
     themeColor: '#1a0033',
+    // The 3D world (js/world/gl.js). 'retro': painted city; 'neon': grid and glow.
+    world: {
+      style: 'retro',
+      fog: '#ff8a4a',
+      ground: '#4f6e34', farmland: '#7f8a3e', grass: '#3d8a36', wood: '#2c6430',
+      pavement: '#8c8492', water: '#2f5aa8', footway: '#9e98a2', cycleway: '#8e4a5e',
+      curb: '#b4aeb6', road: '#3a3842', marking: '#f4f0f0', route: '#ffcc00',
+      goalLight: '#ffffff', goalDark: '#111111', grid: '#4f6e34',
+      walls: ['#d9906a', '#c87a5a', '#e0b080', '#b86a6a'], roof: '#6a3448',
+      window: '#2a2040', windowLit: '#ffd27a', litShare: 0.12,
+      crowns: ['#2f7a3a', '#4c9c44'], trunk: '#5a3a2a', edges: ['#ffcc66', '#ffcc66'],
+    },
   },
   midnight: {
     label: 'Midnight',
@@ -169,6 +239,17 @@ export const THEMES = {
     text: '#ffffff',
     panel: 'rgba(0, 0, 12, 0.66)',
     themeColor: '#000022',
+    world: {
+      style: 'retro',
+      fog: '#000044',
+      ground: '#08141f', farmland: '#0e1c22', grass: '#0c2626', wood: '#071c1c',
+      pavement: '#252838', water: '#06143a', footway: '#2c3044', cycleway: '#2c2240',
+      curb: '#3c4058', road: '#161622', marking: '#c8c8ff', route: '#00ffff',
+      goalLight: '#e0e0ff', goalDark: '#000011', grid: '#08141f',
+      walls: ['#28304c', '#222a44', '#30304a', '#263048'], roof: '#141a2c',
+      window: '#0c1024', windowLit: '#ffe08a', litShare: 0.45,
+      crowns: ['#0e3a3a', '#145050'], trunk: '#1a1a24', edges: ['#00ffff', '#00ffff'],
+    },
   },
   vaporwave: {
     label: 'Vaporwave',
@@ -184,6 +265,17 @@ export const THEMES = {
     text: '#ffffff',
     panel: 'rgba(20, 0, 30, 0.66)',
     themeColor: '#2a0033',
+    world: {
+      style: 'neon',
+      fog: '#5a0a6a',
+      ground: '#12001c', farmland: '#1a0026', grass: '#1a0030', wood: '#140028',
+      pavement: '#22002e', water: '#001a3a', footway: '#2a0038', cycleway: '#2a0038',
+      curb: '#ff00ff', road: '#1c0026', marking: '#00ffff', route: '#00ffcc',
+      goalLight: '#ffffff', goalDark: '#ff00ff', grid: '#7a2a9a',
+      walls: ['#1a0026', '#1a0030', '#200028', '#160022'], roof: '#24003a',
+      window: '#1a0026', windowLit: '#ff66cc', litShare: 0.2,
+      crowns: ['#ff4dc4', '#ff99e0'], trunk: '#6a2a8a', edges: ['#00ffff', '#ff00ff'],
+    },
   },
 };
 

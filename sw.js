@@ -16,7 +16,7 @@
  * (or right away when no trip is running).
  */
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CACHE = `outrun-v${VERSION}`;
 
 // Every file the app needs, relative to this file.
@@ -36,11 +36,22 @@ const APP_FILES = [
   'js/road.js',
   'js/routing.js',
   'js/screens.js',
+  'js/sky.js',
   'js/sprites.js',
   'js/state.js',
   'js/utils.js',
   'js/wakelock.js',
+  'js/vendor/earcut.js',
+  'js/world/gl.js',
+  'js/world/mesh.js',
+  'js/world/osm.js',
+  'js/world/pose.js',
+  'js/world/route.js',
+  'js/world/tiles.js',
+  'js/world/worker.js',
+  'js/world/world.js',
   'assets/demo-route.json',
+  'assets/demo-world.json',
   'assets/fonts/PressStart2P-Regular.ttf',
   'assets/icon-192.png',
   'assets/icon-512.png',

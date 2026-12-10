@@ -52,15 +52,72 @@ function startServer() {
 const fixture = (name) => fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', name), 'utf8');
 
 /**
+ * A made-up city for the Overpass mock: a street grid with shared junction
+ * nodes, a bigger road every third street, two buildings per block and
+ * trees along the streets. Deterministic, so tiles fit together.
+ */
+function syntheticCity(query) {
+  const boxes = new Map();
+  for (const m of query.matchAll(/\((-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)\)/g)) {
+    boxes.set(m.slice(1).join(','), m.slice(1).map(Number));
+  }
+  const DLAT = 0.0011;
+  const DLON = 0.0018;
+  const nodes = new Map();
+  const ways = [];
+  const node = (id, lat, lon, tags) => {
+    if (!nodes.has(id)) nodes.set(id, { type: 'node', id, lat: +lat.toFixed(7), lon: +lon.toFixed(7), ...(tags ? { tags } : {}) });
+    return id;
+  };
+  const gridNode = (i, j) => node(1e9 + i * 100000 + j, i * DLAT, j * DLON);
+  for (const [s, w, n, e] of boxes.values()) {
+    const i0 = Math.floor(s / DLAT) - 1;
+    const i1 = Math.ceil(n / DLAT) + 1;
+    const j0 = Math.floor(w / DLON) - 1;
+    const j1 = Math.ceil(e / DLON) + 1;
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j < j1; j++) {
+        const big = i % 3 === 0;
+        ways.push({ type: 'way', id: 5e9 + i * 100000 + j, nodes: [gridNode(i, j), gridNode(i, j + 1)],
+          tags: { highway: big ? 'tertiary' : 'residential', ...(big ? { lanes: '4' } : {}) } });
+      }
+    }
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i < i1; i++) {
+        ways.push({ type: 'way', id: 6e9 + i * 100000 + j, nodes: [gridNode(i, j), gridNode(i + 1, j)], tags: { highway: 'residential' } });
+      }
+    }
+    for (let i = i0; i < i1; i++) {
+      for (let j = j0; j < j1; j++) {
+        for (let k = 0; k < 2; k++) {
+          const lat0 = i * DLAT + DLAT * 0.18;
+          const lat1 = (i + 1) * DLAT - DLAT * 0.18;
+          const lon0 = j * DLON + DLON * (0.12 + k * 0.42);
+          const lon1 = lon0 + DLON * 0.3;
+          const base = 7e9 + ((i * 100000 + j) * 2 + k) * 4;
+          const ids = [node(base, lat0, lon0), node(base + 1, lat0, lon1), node(base + 2, lat1, lon1), node(base + 3, lat1, lon0)];
+          ways.push({ type: 'way', id: 8e9 + (i * 100000 + j) * 2 + k, nodes: [...ids, ids[0]],
+            tags: { building: 'apartments', 'building:levels': String(3 + ((i + j + k) % 4)) } });
+        }
+        node(9e9 + i * 100000 + j, i * DLAT + DLAT * 0.06, j * DLON + DLON * 0.5, { natural: 'tree' });
+      }
+    }
+  }
+  return { version: 0.6, generator: 'outrun-gps test', elements: [...nodes.values(), ...ways] };
+}
+
+/**
  * Opens the app. Options:
  *   demo        start in demo mode (default true)
  *   route       'valby' | 'roskilde' : which recorded OSRM answer to serve
  *   geolocation {lat, lon} : grant GPS and put the fake device here
  *   sw          keep the service worker (default false: adds ?nosw)
+ *   overpass    'city' (made-up street grid) | 'fail' (HTTP 504)
+ *   args        extra Chromium flags (e.g. ['--disable-webgl'])
  */
-async function openApp({ demo = true, route = 'valby', geolocation = null, sw = false, query = '' } = {}) {
+async function openApp({ demo = true, route = 'valby', geolocation = null, sw = false, query = '', overpass = 'city', args = [] } = {}) {
   const { server, base } = await startServer();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args });
   const context = await browser.newContext({
     viewport: { width: 914, height: 411 },
     deviceScaleFactor: 1,
@@ -73,8 +130,8 @@ async function openApp({ demo = true, route = 'valby', geolocation = null, sw = 
       if (!localStorage.getItem('outrun.settings')) localStorage.setItem('outrun.settings', JSON.stringify({ demo: true }));
     });
   }
-  const calls = { routing: 0, search: 0 };
-  const state = { route };
+  const calls = { routing: 0, search: 0, overpass: 0 };
+  const state = { route, overpass };
   await context.route('https://routing.openstreetmap.de/**', (r) => {
     calls.routing++;
     r.fulfill({ status: 200, contentType: 'application/json', body: fixture(`osrm-${state.route}.json`) });
@@ -85,6 +142,18 @@ async function openApp({ demo = true, route = 'valby', geolocation = null, sw = 
     const name = /roskilde/i.test(q) ? 'photon-roskilde.json' : 'photon-valby.json';
     r.fulfill({ status: 200, contentType: 'application/json', body: fixture(name) });
   });
+  const overpassMock = (r) => {
+    calls.overpass++;
+    if (state.overpass === 'fail') {
+      r.fulfill({ status: 504, body: 'busy' });
+      return;
+    }
+    const body = r.request().postData() || '';
+    const query = decodeURIComponent(body.replace(/^data=/, '').replace(/\+/g, ' '));
+    r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(syntheticCity(query)) });
+  };
+  await context.route('https://overpass-api.de/**', overpassMock);
+  await context.route('https://overpass.private.coffee/**', overpassMock);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -151,4 +220,5 @@ function assert(cond, message) {
   if (!cond) throw new Error(`ASSERTION FAILED: ${message}`);
 }
 
-module.exports = { openApp, appState, waitForState, startTrip, routePoints, assert };
+module.exports = {
+  syntheticCity, openApp, appState, waitForState, startTrip, routePoints, assert };

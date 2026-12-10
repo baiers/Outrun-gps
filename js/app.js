@@ -11,14 +11,20 @@
  *
  * Which screen is visible is decided by the state machine (state.js).
  *
- * Three ways the road can move:
- *   attract   before GPS is allowed: an invented road, purely decorative
- *   free      no destination: the road bends the way you are turning
- *   route     navigating: the road ahead is the real route ahead
+ * The 3D world (world/*.js) is built from OpenStreetMap around the car.
+ * Three ways the car moves through it:
+ *   attract   before GPS is allowed: drives the demo route by itself
+ *   free      no destination: follows the GPS, in the right lane of the
+ *             nearest road
+ *   route     navigating: on the route, in the right lane
+ * (Without WebGL the classic pseudo-3D road of version 1.0 is used, with
+ * the same three modes.)
  */
 
 import { DEMO, GPS, NAV, RENDER, ROAD, THEMES } from './config.js';
 import { Renderer } from './renderer.js';
+import { WorldManager } from './world/world.js';
+import { CarPose, forwardOf } from './world/pose.js';
 import { Hud } from './hud.js';
 import { Screens } from './screens.js';
 import { STATES, createStateMachine, createStore, sanitizeSettings } from './state.js';
@@ -44,7 +50,14 @@ const store = createStore();
 const machine = createStateMachine();
 let settings = store.loadSettings();
 
-const renderer = new Renderer(document.getElementById('scene'), document.getElementById('car'));
+const renderer = new Renderer(
+  document.getElementById('sky'),
+  document.getElementById('scene'),
+  document.getElementById('car'),
+);
+// The 3D world (null when WebGL is missing and the classic road is used).
+const world = renderer.mode === 'gl' ? new WorldManager(renderer.world) : null;
+const pose = new CarPose();
 const hud = new Hud();
 const wakeLock = new WakeLock();
 const geocoder = createGeocoder(store.storage);
@@ -123,7 +136,8 @@ const screens = new Screens({
   onSettingChange: (key, value) => changeSetting(key, value),
   onClearCache: () => {
     store.clearCaches();
-    screens.toast('Cache og søgehistorik ryddet');
+    if (world) world.clearCache();
+    screens.toast('Cache, kortdata og søgehistorik ryddet');
   },
   onSettingsBack: () => machine.go(app.nav ? STATES.NAVIGATING : STATES.HOME),
   onArrivedOk: () => machine.go(STATES.HOME),
@@ -155,6 +169,7 @@ function changeSetting(key, value) {
   store.saveSettings(settings);
   if (settings.theme !== before.theme) applyTheme(settings.theme);
   if (settings.demo !== before.demo) switchGpsSource();
+  if (settings.camera !== before.camera) renderer.setCamera(settings.camera);
   if (machine.current === STATES.SETTINGS) screens.renderSettings(settings);
 }
 
@@ -223,6 +238,8 @@ function onFix(fix) {
   const now = performance.now();
   app.fix = fix;
   app.fixAt = now;
+  // Far from where the world started (another city): start a fresh world.
+  if (world && world.setOrigin(fix.lat, fix.lon)) pose.reset();
   if (fix.speed > 1 && fix.decel > GPS.brakeDecel) app.brakeUntil = now + 900;
   if (fix.speed > 2) app.lastMovingAt = now;
   updateFreeCurve(fix);
@@ -325,6 +342,8 @@ async function requestRoute() {
     if (app.pending !== pending) return;
     pending.prepared = prepareRoute(route);
     view('ready', { prepared: pending.prepared });
+    // Start downloading the map along the route while you look at it.
+    if (world) world.setRoute(pending.prepared);
   } catch (err) {
     if (app.pending !== pending) return;
     log.warn('route failed', err.kind || err.message);
@@ -356,6 +375,7 @@ function startNavigation(prepared, destination, { resumed = false } = {}) {
   };
   app.pending = null;
   app.smoother.reset(0);
+  if (world) world.setRoute(prepared);
   if (settings.demo) demoGps.setPath(prepared, 0, false);
   else if (app.fix) navOnFix(app.fix, performance.now());
   if (!store.saveActiveRoute(prepared.route, destination)) log.warn('could not save active route');
@@ -363,10 +383,12 @@ function startNavigation(prepared, destination, { resumed = false } = {}) {
   machine.go(STATES.NAVIGATING);
 }
 
-function stopNavigation() {
+function stopNavigation({ keepRoute = false } = {}) {
   app.nav = null;
   app.smoother.detach();
   store.clearActiveRoute();
+  // After arriving the route stays visible (finish line) until HOME.
+  if (world && !keepRoute) world.setRoute(null);
 }
 
 function navOnFix(fix, now) {
@@ -418,6 +440,7 @@ async function maybeReroute(fix) {
     nav.offRoute = false;
     nav.failures = 0;
     app.smoother.reset(0);
+    if (world) world.setRoute(prepared);
     if (app.fix) navOnFix(app.fix, performance.now());
     store.saveActiveRoute(route, nav.destination);
     screens.toast('Ny rute beregnet');
@@ -432,7 +455,7 @@ async function maybeReroute(fix) {
 function arrive() {
   const dest = app.nav ? app.nav.destination : null;
   const goal = app.nav ? app.nav.goalSegment : -1;
-  stopNavigation();
+  stopNavigation({ keepRoute: true });
   app.arrivedGoal = goal;
   if (machine.go(STATES.ARRIVED)) screens.showArrived(dest ? dest.title : '');
 }
@@ -452,10 +475,12 @@ machine.on('change', ({ to, data }) => {
       screens.show(null);
       app.pending = null;
       app.arrivedGoal = -1;
+      if (world && !app.nav) world.setRoute(null);
       if (app.updateReady) location.reload(); // a new version was installed meanwhile
       break;
     case STATES.SEARCH:
       screens.openSearch(store.loadHistory());
+      if (world && !app.nav) world.setRoute(null); // back from a route preview
       break;
     case STATES.CONFIRM:
       // screens.setConfirm() is called by requestRoute()
@@ -509,17 +534,26 @@ function frame(now) {
 function tick(dt, now) {
   const state = machine.current;
 
-  // --- where is the road? ---
+  // --- where is the car? ---
+  // `position` is metres along the route (or a running counter), `source`
+  // and `goalSegment` feed the classic road, `pose` the 3D world.
   let position;
   let source;
   let goalSegment = -1;
   let speed; // m/s used for wobble
+  let focus = null; // where the world should load map tiles
 
   if (state === STATES.BOOT || state === STATES.PERMISSIONS || state === STATES.ERROR) {
     speed = DEMO.cruiseSpeed;
     app.attract.position += speed * dt;
     position = app.attract.position;
     source = app.attract.source;
+    if (world && world.proj && app.demoRoute && !app.nav) {
+      if (world.prepared !== app.demoRoute) world.setRoute(app.demoRoute);
+      const along = position % app.demoRoute.length;
+      pose.onRoute(world.path, along, dt);
+      focus = { ...app.demoRoute.pointAt(along), along };
+    }
   } else {
     app.free.source.curve = approach(app.free.source.curve, app.free.target, 1.5, dt);
     if (app.fix && now - app.fixAt > 4000) app.free.target = 0; // no news: straighten out
@@ -533,7 +567,18 @@ function tick(dt, now) {
       source = app.free.source;
       if (state === STATES.ARRIVED) goalSegment = app.arrivedGoal ?? -1;
     }
+    if (world && world.proj) {
+      if (nav && !nav.offRoute && world.path && world.prepared === nav.prepared) {
+        pose.onRoute(world.path, position, dt);
+        focus = { ...nav.prepared.pointAt(position), along: position };
+      } else {
+        focus = freePose(now, dt);
+        // Previewing a route on the confirm screen: load its first tiles.
+        if (app.pending && app.pending.prepared && world.prepared === app.pending.prepared) focus.along = 0;
+      }
+    }
   }
+  if (world) world.update(now, focus, app.online);
 
   // --- the car ---
   const amp = RENDER.wobbleAmplitude * clamp(speed / 8, 0, 1);
@@ -541,7 +586,7 @@ function tick(dt, now) {
   const wobble = Math.sin(app.wobblePhase) * amp;
   const braking = now < app.brakeUntil;
 
-  renderer.draw({ position, source, goalSegment }, { wobble, braking }, dt);
+  renderer.draw({ pose, legacy: { position, source, goalSegment } }, { wobble, braking }, dt);
   hud.update(buildHudModel(state, position, now));
 
   // --- frame rate bookkeeping, once a second ---
@@ -556,6 +601,31 @@ function tick(dt, now) {
   }
 }
 
+/**
+ * Free driving in the 3D world: the car follows the GPS, predicted forward
+ * between fixes, snapped into the right lane of a road going the same way.
+ * Returns the focus for loading map tiles.
+ */
+function freePose(now, dt) {
+  const fix = app.fix;
+  if (!fix) {
+    // No position yet: wait where the world starts.
+    if (!pose.ready) pose.free(0, 0, 0, dt);
+    const ll = world.proj.toLatLon(pose.x, pose.y);
+    return { lat: ll.lat, lon: ll.lon, along: null };
+  }
+  const p = world.proj.fromLatLon(fix.lat, fix.lon);
+  const heading = fix.heading != null && fix.speed > GPS.minSpeedForHeading ? fix.heading : pose.ready ? pose.heading : null;
+  if (heading != null && fix.speed > 1) {
+    const age = Math.min(now - app.fixAt, NAV.coastMs) / 1000;
+    const f = forwardOf(heading);
+    p.x += f.x * fix.speed * age;
+    p.y += f.y * fix.speed * age;
+  }
+  pose.free(p.x, p.y, heading, dt, world.roads);
+  return { lat: fix.lat, lon: fix.lon, along: null };
+}
+
 function buildHudModel(state, position, now) {
   const units = settings.units;
   const badges = [];
@@ -565,6 +635,14 @@ function buildHudModel(state, position, now) {
   } else if (app.gpsStatus === 'denied') badges.push({ text: 'GPS BLOKERET', kind: 'warn' });
   else if (app.gpsStatus === 'unsupported') badges.push({ text: 'INGEN GPS', kind: 'warn' });
   if (!app.online) badges.push({ text: 'OFFLINE', kind: 'warn' });
+  if (world && world.proj && pose.ready && (state === STATES.HOME || state === STATES.NAVIGATING || state === STATES.ARRIVED)) {
+    const here = world.proj.toLatLon(pose.x, pose.y);
+    if (!world.hasTileAt(here.lat, here.lon)) {
+      // Loading, or no map data at all (offline, or the map server keeps failing).
+      const loading = app.online && world.state !== 'error';
+      badges.push({ text: loading ? 'HENTER KORT...' : 'INGEN KORTDATA', kind: 'info', pulse: loading });
+    }
+  }
 
   const fixFresh = app.fix && now - app.fixAt < 5000;
   const model = {
@@ -672,6 +750,13 @@ async function loadDemoRoute() {
   }
 }
 
+/** The 3D world starts at the demo city, with its bundled map tiles. */
+function startWorld() {
+  if (!world) return;
+  world.setOrigin(DEMO.start.lat, DEMO.start.lon);
+  world.seed(new URL('assets/demo-world.json', location.href).href);
+}
+
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || /[?&]nosw\b/.test(location.search)) return;
   const hadController = !!navigator.serviceWorker.controller;
@@ -697,6 +782,8 @@ async function boot() {
   });
   setupInput();
   applyTheme(settings.theme);
+  renderer.setCamera(settings.camera);
+  startWorld();
   registerServiceWorker();
 
   app.rafId = requestAnimationFrame(frame);
@@ -735,7 +822,7 @@ async function boot() {
 
 // Exposed for automated tests (Playwright sets navigator.webdriver).
 if (navigator.webdriver || /[?&]debug\b/.test(location.search)) {
-  window.__outrun = { app, machine, store, get settings() { return settings; } };
+  window.__outrun = { app, machine, store, world, pose, renderer, get settings() { return settings; } };
 }
 
 boot().catch(crash);

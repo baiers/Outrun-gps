@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>World preview (dev)</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  canvas { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #car { width: auto; height: auto; left: 50%; top: auto; }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<canvas id="scene"></canvas>
+<canvas id="car"></canvas>
+<script type="module" src="./world.js"></script>
+</body>
+</html>
