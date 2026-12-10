@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAR_MOTION } from '../js/config.js';
-import { CarMotion, bumpHash } from '../js/carmotion.js';
-import { PEUGEOT_ROWS, SPRITE_HEIGHT, SPRITE_WIDTH, TYRE_TOP, frameRows } from '../js/peugeot.js';
+import { CarMotion, bumpHash, stepLevel } from '../js/carmotion.js';
+import { PEUGEOT_ROWS, SPRITE_HEIGHT, SPRITE_WIDTH, TURN_PAD, TYRE_TOP, frameRows, turnRows, turnShift } from '../js/peugeot.js';
 import { revSegmentsLit } from '../js/hud.js';
 import { hillHeight } from '../js/sky.js';
 
@@ -36,10 +36,12 @@ test('CarMotion: a right turn leans the roof left and swings the car out left', 
   // City corner: 25 km/h, 90 degrees in 2.5 s (about 0.63 rad/s, 4.4 m/s^2).
   const { last } = drive(m, 1.5, 7, 36);
   assert.equal(last.roll, -2, 'full lean to the left');
+  assert.equal(last.turn, 2, 'the right flank shows');
   assert.ok(last.slide <= -CAR_MOTION.slidePixels + 1, `slide ${last.slide}`);
   // And a left turn the other way.
   const left = drive(new CarMotion(), 1.5, 7, -36).last;
   assert.equal(left.roll, 2);
+  assert.equal(left.turn, -2);
   assert.ok(left.slide >= CAR_MOTION.slidePixels - 1);
 });
 
@@ -170,4 +172,65 @@ test('CarMotion: dust only in a hard corner at speed', () => {
   assert.ok(puffs.length > 10, `dust in a hard corner (${puffs.length})`);
   assert.ok(puffs.every((f) => f.dust >= 1 && f.dust <= 3));
   assert.ok(new Set(puffs.map((f) => f.dust)).size === 3, 'the puffs animate');
+});
+
+test('stepLevel only changes frame once clearly past the halfway mark', () => {
+  assert.equal(stepLevel(0, 0.6, 0.15), 0, 'just past half: stay');
+  assert.equal(stepLevel(0, 0.7, 0.15), 1, 'clearly past: next frame');
+  assert.equal(stepLevel(1, 0.4, 0.15), 1, 'just below half on the way back: stay');
+  assert.equal(stepLevel(1, 0.3, 0.15), 0);
+  assert.equal(stepLevel(0, -1.8, 0.15), -2);
+  assert.equal(stepLevel(2, 9, 0.15), 2, 'clamped');
+  assert.ok(!Object.is(stepLevel(-1, -0.2, 0.15), -0), 'no minus zero');
+});
+
+test('CarMotion: a lean hovering at a frame boundary does not flick', () => {
+  // About 0.25 lean (half a frame level), with a little wobble in the turn rate.
+  const m = new CarMotion();
+  let heading = 0;
+  const turns = [];
+  for (let i = 0; i < 300; i++) {
+    const rate = 12.3 + Math.sin(i / 3) * 1.5; // deg/s at 8 m/s
+    heading += rate / 30;
+    turns.push(m.step(1 / 30, 8, heading).turn);
+  }
+  const changes = turns.slice(60).filter((t, i, a) => i > 0 && t !== a[i - 1]).length;
+  assert.ok(changes <= 1, `frame changed ${changes} times`);
+});
+
+test('turnRows: turn frames show the flank on the side the car turns to', () => {
+  const opaque = (rows) => rows.join('').replace(/\./g, '').length;
+  const edges = (rows) => {
+    let left = Infinity;
+    let right = -1;
+    for (const r of rows) {
+      const a = r.search(/[^.]/);
+      if (a >= 0) left = Math.min(left, a);
+      for (let x = r.length - 1; x >= 0; x--) if (r[x] !== '.') { right = Math.max(right, x); break; }
+    }
+    return { left, right };
+  };
+  const straight = turnRows(PEUGEOT_ROWS, 0);
+  assert.ok(straight.every((r) => r.length === SPRITE_WIDTH + 2 * TURN_PAD), 'padded width');
+  assert.deepEqual(straight.map((r) => r.slice(TURN_PAD, TURN_PAD + SPRITE_WIDTH)), PEUGEOT_ROWS, 'turn 0 is the plain car');
+  for (const turn of [-2, -1, 1, 2]) {
+    const rows = turnRows(PEUGEOT_ROWS, turn);
+    assert.equal(rows.length, SPRITE_HEIGHT);
+    assert.ok(rows.every((r) => r.length === SPRITE_WIDTH + 2 * TURN_PAD), `width ${turn}`);
+    assert.ok(opaque(rows) > opaque(straight), `turn ${turn} adds the side`);
+  }
+  assert.ok(edges(turnRows(PEUGEOT_ROWS, 2)).right > edges(turnRows(PEUGEOT_ROWS, 1)).right, 'harder turn, more side');
+  // Right turn: the rear moves left, the right flank sticks out further right
+  // than the mirror-less body did.
+  const plate = 52;
+  const shift = turnShift(2);
+  assert.ok(shift < 0);
+  const plateCols = [35, 61]; // B...B: the number plate
+  assert.equal(
+    turnRows(PEUGEOT_ROWS, 2)[plate].slice(TURN_PAD + shift + plateCols[0], TURN_PAD + shift + plateCols[1]),
+    PEUGEOT_ROWS[plate].slice(...plateCols),
+    'plate moved with the rear, not mirrored',
+  );
+  assert.equal(turnShift(-2), -shift);
+  assert.ok(edges(turnRows(PEUGEOT_ROWS, -2)).left < edges(straight).left + 1, 'left turn shows the left flank');
 });

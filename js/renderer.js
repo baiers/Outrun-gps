@@ -122,7 +122,8 @@ export class Renderer {
     if (carScale === this.carScale && dpr === this.carDpr) return;
     this.carScale = carScale;
     this.carDpr = dpr;
-    // Wider than the sprite by DUST_MARGIN on each side, for the dust.
+    // Wider than the sprite by DUST_MARGIN on each side, for the dust and
+    // for the side of the car in a turn frame (peugeot.js TURN_PAD).
     const w = SPRITE_WIDTH + 2 * DUST_MARGIN;
     this.carCanvas.width = w * carScale;
     this.carCanvas.height = SPRITE_HEIGHT * carScale;
@@ -155,8 +156,8 @@ export class Renderer {
     }
 
     // The sprite is only redrawn when its frame changes (carmotion.js).
-    const frame = { roll: car.roll || 0, tread: car.tread || 0, bounce: car.bounce || 0, dust: car.dust || 0 };
-    const frameKey = `${car.braking ? 1 : 0}${frame.roll}${frame.tread}${frame.bounce}${frame.dust}`;
+    const frame = { turn: car.turn || 0, roll: car.roll || 0, tread: car.tread || 0, bounce: car.bounce || 0, dust: car.dust || 0 };
+    const frameKey = `${car.braking ? 1 : 0}${frame.turn}${frame.roll}${frame.tread}${frame.bounce}${frame.dust}`;
     if (frameKey !== this.lastBraking) {
       this.carCtx.clearRect(0, 0, this.carCanvas.width, this.carCanvas.height);
       drawPeugeot(this.carCtx, DUST_MARGIN * this.carScale, 0, this.carScale, 0, car.braking, frame);

@@ -186,6 +186,131 @@ export function frameRows({ roll = 0, tread = 0, bounce = 0 } = {}, rows = PEUGE
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Turning: like the arcade racers, the car yaws against the camera in a
+// bend, so you see a strip of its side, on the side it turns towards: a
+// car turning right swings its nose right and its tail left, which shows
+// its right flank to a camera behind it. The rear stays
+// the same picture; the flank is drawn next to it, its far end a little
+// higher (further away, nearer the horizon).
+// ---------------------------------------------------------------------------
+
+// Room on each side of a turn frame for the flank (sprite pixels).
+export const TURN_PAD = 10;
+// Flank width per turn level.
+const FLANK_STEP = 5;
+// The flank's far end rises one pixel every this many pixels.
+const FLANK_RISE_EVERY = 4;
+// Rows of the door mirrors, which stick out beside the glasshouse.
+const MIRROR_TOP = 17;
+const MIRROR_BOTTOM = 22;
+
+/**
+ * The side of the car at sprite row `y`, `j` pixels forward of the rear
+ * corner, on a flank `width` pixels wide. One palette character.
+ */
+function flankPixel(y, j, width) {
+  const far = width - 1 - j; // 0 at the far end
+  const wide = width > FLANK_STEP;
+  if (y <= 2) return 'w'; // roof
+  if (y <= 4) return 'W'; // roof edge over the side window
+  if (y <= 18) return j === 0 || (wide && far === 0) ? 'w' : 'G'; // C-pillar, side window, B-pillar
+  if (y <= 21) return 'W'; // shoulder line
+  if (y === 22) return 'H';
+  if (far === 0) return y >= 57 ? '.' : 'g'; // the body's far edge in shadow
+  if (y <= 30) return 'w'; // rear wing
+  if (y <= 41) {
+    if (j === 0) return y === 31 || y === 41 ? 'l' : y <= 35 ? 'L' : 'p'; // the light wraps round
+    if (j === 1) return 'l';
+    return 'w';
+  }
+  if (y === 42) return 'w';
+  if (y <= 48) {
+    if (j < 3) return y === 45 ? 'n' : 'K'; // bumper corner
+    return y >= 44 && y <= 46 ? 'K' : 'w'; // black rubbing strip along the doors
+  }
+  if (y <= 56) return 'w';
+  if (y <= 58) return 'g';
+  if (y <= 62) return 'k'; // sill and the shadow under it
+  // Tyres: the rear tyre's wall, the gap under the car, the front tyre.
+  if (j < 2) return y <= 71 ? 'k' : 'K';
+  if (wide && far <= 3 && y <= 71) return y >= 66 && y <= 68 && far >= 1 && far <= 2 ? 'm' : 'k';
+  return '.';
+}
+
+/** Index of the body's outermost pixel in `row` on one side (mirrors excluded). */
+function bodyEdge(row, y, right) {
+  const skip = y >= MIRROR_TOP && y <= MIRROR_BOTTOM ? 'Kk.' : '.';
+  if (right) {
+    for (let x = row.length - 1; x >= 0; x--) if (!skip.includes(row[x])) return x;
+  } else {
+    for (let x = 0; x < row.length; x++) if (!skip.includes(row[x])) return x;
+  }
+  return -1;
+}
+
+/**
+ * A turn frame: `rows` (a frame from frameRows) widened by TURN_PAD on each
+ * side, with the flank of turn level `turn` (-2..2, + = turning right,
+ * showing the right flank). The rear moves half the flank's width to the
+ * other side, so the car as a whole stays centred.
+ */
+export function turnRows(rows, turn) {
+  const width = SPRITE_WIDTH + 2 * TURN_PAD;
+  const level = Math.max(-2, Math.min(2, Math.round(turn || 0)));
+  const flank = Math.abs(level) * FLANK_STEP;
+  const right = level > 0;
+  const half = Math.floor(flank / 2);
+  const offset = TURN_PAD + (right ? -half : half);
+  const grid = rows.map(() => Array(width).fill('.'));
+
+  // The door mirrors are lifted off and put back where the turned car has them.
+  const mirrors = [];
+  rows.forEach((row, y) => {
+    let chars = Array.from(row);
+    if (flank && y >= MIRROR_TOP && y <= MIRROR_BOTTOM) {
+      const l = bodyEdge(row, y, false);
+      const r = bodyEdge(row, y, true);
+      mirrors.push({ y, left: row.slice(0, l), right: row.slice(r + 1), l, r });
+      chars = chars.map((c, x) => (x < l || x > r ? '.' : c));
+    }
+    chars.forEach((c, x) => {
+      if (c !== '.') grid[y][x + offset] = c;
+    });
+  });
+
+  if (flank) {
+    const rise = (j) => Math.floor((j + 1) / FLANK_RISE_EVERY);
+    rows.forEach((row, y) => {
+      const edge = bodyEdge(row, y, right);
+      if (edge < 0) return;
+      for (let j = 0; j < flank; j++) {
+        const c = flankPixel(y, j, flank);
+        const gy = y - rise(j);
+        const gx = offset + (right ? edge + 1 + j : edge - 1 - j);
+        if (c !== '.' && gy >= 0 && grid[gy][gx] === '.') grid[gy][gx] = c;
+      }
+    });
+    // The mirror on the flank side sits at the flank's far end; the other
+    // one tucks in towards the glasshouse, behind the body.
+    const up = rise(flank - 1);
+    for (const m of mirrors) {
+      const near = right ? m.right : m.left;
+      const farSide = right ? m.left : m.right;
+      const nx = right ? offset + m.r + flank - 1 : offset + m.l - flank - near.length + 1;
+      Array.from(near).forEach((c, i) => {
+        if (c !== '.' && m.y - up >= 0) grid[m.y - up][nx + i] = c;
+      });
+      const fx = right ? offset + half : offset + m.r + 1 - half;
+      Array.from(farSide).forEach((c, i) => {
+        const gx = fx + i;
+        if (c !== '.' && grid[m.y][gx] === '.') grid[m.y][gx] = c;
+      });
+    }
+  }
+  return grid.map((r) => r.join(''));
+}
+
 function shiftRow(row, n) {
   const pad = '.'.repeat(Math.abs(n));
   return n > 0 ? (pad + row).slice(0, row.length) : (row + pad).slice(-n);
@@ -196,12 +321,12 @@ const frames = new Map();
 
 function renderToCanvas(rows, palette) {
   const canvas = document.createElement('canvas');
-  canvas.width = SPRITE_WIDTH;
+  canvas.width = rows[0].length;
   canvas.height = SPRITE_HEIGHT;
   const ctx = canvas.getContext('2d');
   const grid = toColorGrid(rows, palette);
   for (let y = 0; y < SPRITE_HEIGHT; y++) {
-    for (let x = 0; x < SPRITE_WIDTH; x++) {
+    for (let x = 0; x < canvas.width; x++) {
       const c = grid[y][x];
       if (!c) continue;
       ctx.fillStyle = c;
@@ -213,15 +338,23 @@ function renderToCanvas(rows, palette) {
 
 function getFrame(braking, frame) {
   const roll = Math.max(-2, Math.min(2, Math.round(frame.roll || 0)));
+  const turn = Math.max(-2, Math.min(2, Math.round(frame.turn || 0)));
   const tread = frame.tread ? 1 : 0;
   const bounce = frame.bounce ? 1 : 0;
-  const key = `${braking ? 1 : 0}${roll}${tread}${bounce}`;
+  const key = `${braking ? 1 : 0}${roll}${turn}${tread}${bounce}`;
   let img = frames.get(key);
   if (!img) {
-    img = renderToCanvas(frameRows({ roll, tread, bounce }), braking ? BRAKE_PALETTE : PALETTE);
+    img = renderToCanvas(turnRows(frameRows({ roll, tread, bounce }), turn), braking ? BRAKE_PALETTE : PALETTE);
     frames.set(key, img);
   }
   return img;
+}
+
+/** How far the rear moves sideways in a turn frame (sprite pixels, + = right). */
+export function turnShift(turn) {
+  const level = Math.max(-2, Math.min(2, Math.round(turn || 0)));
+  const half = Math.floor((Math.abs(level) * FLANK_STEP) / 2);
+  return level > 0 ? -half : level < 0 ? half : 0;
 }
 
 /**
@@ -232,28 +365,34 @@ function getFrame(braking, frame) {
  * @param scale         size multiplier (whole numbers keep pixels crisp)
  * @param wobbleOffset  sideways shift in sprite pixels
  * @param braking       true lights up the brake lights
- * @param frame         { roll, tread, bounce } animation frame (carmotion.js)
+ * @param frame         { turn, roll, tread, bounce, dust } animation frame (carmotion.js)
+ *
+ * In a turn frame the car is up to TURN_PAD pixels wider on each side, so
+ * leave that much room around (x, y); renderer.js does (DUST_MARGIN).
  */
 export function drawPeugeot(ctx, x, y, scale, wobbleOffset = 0, braking = false, frame = {}) {
   const img = getFrame(braking, frame);
   ctx.imageSmoothingEnabled = false;
   const dx = Math.round(x + wobbleOffset * scale);
   const dy = Math.round(y);
+  const flank = Math.abs(Math.max(-2, Math.min(2, Math.round(frame.turn || 0)))) * FLANK_STEP;
+  const rx = dx + turnShift(frame.turn) * scale; // where the rear is drawn
 
   // Soft shadow under the car so it sits on the road.
   ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-  ctx.fillRect(dx + 3 * scale, dy + (SPRITE_HEIGHT - 3) * scale, (SPRITE_WIDTH - 6) * scale, 3 * scale);
+  const sx = rx + (frame.turn > 0 ? 3 : 3 - flank) * scale;
+  ctx.fillRect(sx, dy + (SPRITE_HEIGHT - 3) * scale, (SPRITE_WIDTH - 6 + flank) * scale, 3 * scale);
 
   // Brake glow: a red halo behind each tail light.
   if (braking) {
     const by = (22 + (frame.bounce ? 1 : 0)) * scale;
     ctx.fillStyle = 'rgba(255, 40, 40, 0.28)';
-    ctx.fillRect(dx, dy + by, 30 * scale, 13 * scale);
-    ctx.fillRect(dx + 66 * scale, dy + by, 30 * scale, 13 * scale);
+    ctx.fillRect(rx, dy + by, 30 * scale, 13 * scale);
+    ctx.fillRect(rx + 66 * scale, dy + by, 30 * scale, 13 * scale);
   }
 
-  ctx.drawImage(img, dx, dy, SPRITE_WIDTH * scale, SPRITE_HEIGHT * scale);
-  if (frame.dust) drawDust(ctx, dx, dy, scale, frame.dust);
+  ctx.drawImage(img, dx - TURN_PAD * scale, dy, img.width * scale, SPRITE_HEIGHT * scale);
+  if (frame.dust) drawDust(ctx, rx, dy, scale, frame.dust);
 }
 
 // Room on each side of the car (sprite pixels) for the dust to billow out:

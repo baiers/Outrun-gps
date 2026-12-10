@@ -6,7 +6,9 @@
  *   tread   the tyres roll: two tread frames swap faster the faster you go
  *   bounce  the body sinks a pixel on its springs over bumps in the road
  *           (the tyres stay on the ground)
- *   roll    in a corner the body leans out of the bend, 0 to 2 pixels
+ *   turn    in a corner the car yaws against the camera, so you see a
+ *           strip of its side (the right side in a right turn), 0 to 2
+ *   roll    and the body leans out of the bend, 0 to 2 pixels
  *   slide   and the whole car swings a little towards the outside
  *   dust    and in a hard corner the rear tyres kick up puffs of dust
  *
@@ -31,6 +33,7 @@ export class CarMotion {
     this.prevHeading = null;
     this.yawRate = 0; // rad/s, positive = turning right
     this.lean = 0; // -1..1, positive = pushed to the left (a right turn)
+    this.level = 0; // -2..2, how far the car turns and leans, as a frame
     this.tread = 0;
     this.travel = 0;
     this.slide = 0;
@@ -41,7 +44,8 @@ export class CarMotion {
    * Advances by `dt` seconds.
    * @param speed    metres per second
    * @param heading  degrees (0 = north, clockwise) or null when unknown
-   * @returns { roll (-2..2, + = roof to the right), tread (0/1),
+   * @returns { turn (-2..2, + = turning right, the right flank shows),
+   *            roll (-2..2, + = roof to the right), tread (0/1),
    *            bounce (0/1), slide (sprite pixels, + = right),
    *            dust (0 = none, 1..3 = puff animation frame) }
    */
@@ -61,6 +65,7 @@ export class CarMotion {
     const target = clamp(lateral / CAR_MOTION.lateralFull, -1, 1);
     this.lean = approach(this.lean, target, CAR_MOTION.leanRate, dt);
     this.slide = -this.lean * CAR_MOTION.slidePixels;
+    this.level = stepLevel(this.level, this.lean * 2, CAR_MOTION.levelHysteresis);
 
     // Tyres: half a tread cycle per frame swap, capped so it never strobes.
     this.tread += dt * Math.min(v * CAR_MOTION.treadPerMetre, CAR_MOTION.treadMaxRate);
@@ -79,12 +84,23 @@ export class CarMotion {
 
     return {
       dust,
-      roll: -Math.round(this.lean * 2) || 0, // || 0: no minus zero
+      turn: this.level,
+      roll: -this.level || 0, // || 0: no minus zero
       tread: Math.floor(this.tread) % 2,
       bounce,
       slide: Math.round(this.slide) || 0,
     };
   }
+}
+
+/**
+ * The whole-number frame level for `value`, changed only once `value` is
+ * clearly past the halfway mark (by `hysteresis`), so a lean that hovers
+ * at a boundary does not flick between two frames.
+ */
+export function stepLevel(level, value, hysteresis) {
+  if (Math.abs(value - level) > 0.5 + hysteresis) level = Math.round(value);
+  return Math.max(-2, Math.min(2, level)) || 0;
 }
 
 /** A repeatable pseudo random number in [0, 1) for a bump cell. */

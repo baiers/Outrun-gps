@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.3.2';
+export const APP_VERSION = '1.3.3';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -238,6 +238,9 @@ export const CAR_MOTION = {
   dustLean: 0.8,        // lean (0..1) from which it kicks up dust
   dustSpeed: 5.5,       // m/s (about 20 km/h) from which it kicks up dust
   dustRate: 10,         // puff animation frames per second
+  // How far past the halfway mark the lean must go before the car turns
+  // to the next frame (or back), so the frames do not flick.
+  levelHysteresis: 0.15,
 };
 
 // ---------------------------------------------------------------------------
