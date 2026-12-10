@@ -1,0 +1,4 @@
+# Local test output
+test-results/
+*.log
+.DS_Store

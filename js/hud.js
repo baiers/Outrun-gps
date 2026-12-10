@@ -1,0 +1,125 @@
+/*
+ * hud.js
+ * ------
+ * The heads-up display on top of the road: turn instruction (top left),
+ * ETA (top right), speedometer (bottom left), status badges (top centre)
+ * and the buttons that appear on the home screen or when you tap during
+ * navigation.
+ *
+ * It is plain HTML (see index.html) so the text is sharp and readable.
+ * update() is called every frame, but it only touches the page when a value
+ * actually changed, which keeps it cheap.
+ */
+
+import { paintIcon } from './sprites.js';
+import { formatClock, formatDistance, formatDuration, formatSpeed } from './utils.js';
+
+const $ = (id) => document.getElementById(id);
+
+export class Hud {
+  constructor() {
+    this.el = {
+      root: $('hud'),
+      instr: $('hud-instr'),
+      icon: $('hud-icon'),
+      exit: $('hud-exit'),
+      distValue: $('hud-dist-value'),
+      distUnit: $('hud-dist-unit'),
+      street: $('hud-street'),
+      eta: $('hud-eta'),
+      etaMain: $('hud-eta-main'),
+      etaSub: $('hud-eta-sub'),
+      gear: $('hud-gear'),
+      gearIcon: $('hud-gear-icon'),
+      navGearIcon: $('nav-gear-icon'),
+      badges: $('hud-badges'),
+      speedValue: $('hud-speed-value'),
+      speedUnit: $('hud-speed-unit'),
+      fps: $('hud-fps'),
+      home: $('hud-home'),
+      controls: $('hud-controls'),
+    };
+    this.cache = new Map();
+    this.accent = '#ffcc00';
+    this.iconName = '';
+  }
+
+  /** Re-colours the pixel icons for a new theme. */
+  setTheme(theme) {
+    this.accent = theme.accent;
+    paintIcon(this.el.gearIcon, 'gear', theme.accent, 4);
+    paintIcon(this.el.navGearIcon, 'gear', theme.accent, 4);
+    if (this.iconName) paintIcon(this.el.icon, this.iconName, this.accent, 4);
+  }
+
+  /** Sets a property only when it differs from last time. */
+  set(key, apply, value) {
+    if (this.cache.get(key) === value) return;
+    this.cache.set(key, value);
+    apply(value);
+  }
+
+  show(key, element, visible) {
+    this.set(`show:${key}`, (v) => { element.hidden = !v; }, !!visible);
+  }
+
+  setVisible(visible) {
+    this.show('root', this.el.root, visible);
+  }
+
+  update(model) {
+    const el = this.el;
+    const units = model.units;
+
+    // --- turn instruction ---
+    const ins = model.instruction;
+    this.show('instr', el.instr, !!ins);
+    if (ins) {
+      if (ins.icon !== this.iconName) {
+        this.iconName = ins.icon;
+        paintIcon(el.icon, ins.icon, this.accent, 4);
+      }
+      const d = ins.distance == null ? null : formatDistance(ins.distance, units);
+      this.set('distValue', (v) => { el.distValue.textContent = v; }, d ? d.value : '');
+      this.set('distUnit', (v) => { el.distUnit.textContent = v; }, d ? d.unit : '');
+      this.set('street', (v) => { el.street.textContent = v; }, ins.text || '');
+      this.set('exit', (v) => { el.exit.textContent = v; el.exit.hidden = !v; }, ins.exit ? String(ins.exit) : '');
+      this.set('blink', (v) => el.instr.classList.toggle('blink', v), !!ins.blink);
+    }
+
+    // --- ETA ---
+    const eta = model.eta;
+    this.show('eta', el.eta, !!eta);
+    if (eta) {
+      this.set('etaMain', (v) => { el.etaMain.textContent = v; }, formatDuration(eta.remainingSeconds));
+      const dist = formatDistance(eta.remainingMetres, units);
+      const sub = `${dist.value} ${dist.unit} · ${formatClock(eta.arrival)}`;
+      this.set('etaSub', (v) => { el.etaSub.textContent = v; }, sub);
+    }
+
+    // --- speed ---
+    const sp = formatSpeed(model.speed, units);
+    this.set('speedValue', (v) => { el.speedValue.textContent = v; }, model.speed == null ? '--' : sp.value);
+    this.set('speedUnit', (v) => { el.speedUnit.textContent = v; }, sp.unit);
+
+    // --- badges ---
+    const badgeKey = model.badges.map((b) => `${b.kind}:${b.pulse ? 1 : 0}:${b.text}`).join('|');
+    this.set('badges', () => {
+      el.badges.replaceChildren(
+        ...model.badges.map((b) => {
+          const span = document.createElement('span');
+          span.className = `badge${b.kind === 'warn' ? ' warn' : ''}${b.pulse ? ' pulse' : ''}`;
+          span.textContent = b.text;
+          return span;
+        }),
+      );
+    }, badgeKey);
+
+    // --- buttons and extras ---
+    this.show('gear', el.gear, model.showGear && !eta);
+    this.show('home', el.home, model.showHomeButton);
+    this.show('controls', el.controls, model.controlsVisible);
+    this.show('fps', el.fps, model.fps != null);
+    if (model.fps != null) this.set('fpsText', (v) => { el.fps.textContent = v; }, `${Math.round(model.fps)} FPS`);
+  }
+}

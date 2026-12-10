@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1a0033">
+  <meta name="description" content="GPS-navigator i 16-bit Outrun-stil">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="OutrunGPS">
+  <title>Outrun GPS</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="preload" href="assets/fonts/PressStart2P-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- The game-like scene: 3D road (scene), the car, and the scanline overlay -->
+  <div id="stage">
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <canvas id="car" aria-hidden="true"></canvas>
+    <div id="scanlines"></div>
+  </div>
+
+  <!-- HUD: everything you read while driving -->
+  <div id="hud" hidden>
+    <div class="hud-instr panel" id="hud-instr" hidden>
+      <div class="hud-icon-wrap">
+        <canvas class="pixel-icon" id="hud-icon" width="64" height="64" aria-hidden="true"></canvas>
+        <div class="hud-exit" id="hud-exit" hidden></div>
+      </div>
+      <div class="hud-instr-text">
+        <div class="hud-dist" aria-live="polite"><span id="hud-dist-value"></span><span class="unit" id="hud-dist-unit"></span></div>
+        <div class="hud-street" id="hud-street"></div>
+      </div>
+    </div>
+
+    <div class="hud-eta panel" id="hud-eta" hidden>
+      <div class="hud-eta-main" id="hud-eta-main"></div>
+      <div class="hud-eta-sub" id="hud-eta-sub"></div>
+    </div>
+
+    <button class="hud-gear" id="hud-gear" type="button" aria-label="Indstillinger" hidden>
+      <canvas class="pixel-icon" id="hud-gear-icon" width="64" height="64" aria-hidden="true"></canvas>
+    </button>
+
+    <div class="hud-badges" id="hud-badges"></div>
+
+    <div class="hud-speed panel" id="hud-speed">
+      <span class="hud-speed-value" id="hud-speed-value">0</span>
+      <span class="hud-speed-unit" id="hud-speed-unit">KM/T</span>
+    </div>
+
+    <div class="hud-fps" id="hud-fps" hidden></div>
+
+    <div class="hud-home" id="hud-home" hidden>
+      <button class="btn btn-primary btn-big" id="btn-set-destination" type="button">Sæt destination</button>
+    </div>
+
+    <div class="hud-controls" id="hud-controls" hidden>
+      <button class="btn btn-icon" id="btn-nav-settings" type="button" aria-label="Indstillinger">
+        <canvas class="pixel-icon" id="nav-gear-icon" width="64" height="64" aria-hidden="true"></canvas>
+      </button>
+      <button class="btn btn-danger btn-big" id="btn-stop" type="button">Stop navigation</button>
+    </div>
+  </div>
+
+  <!-- Splash, shown only while the app starts -->
+  <section class="screen" id="screen-splash">
+    <div class="logo">OUTRUN<br>GPS</div>
+    <div class="loading">LOADING</div>
+  </section>
+
+  <!-- GPS permission: first start -->
+  <section class="screen dim" id="screen-permission" hidden>
+    <div class="card">
+      <h2>GPS-adgang</h2>
+      <p>Outrun GPS bruger din position til at tegne vejen foran dig og guide dig til din destination.</p>
+      <p>Din position bliver på telefonen. Kun start og mål sendes til ruteberegningen, når du starter en rute.</p>
+      <div class="actions">
+        <button class="btn btn-primary btn-big" id="btn-grant" type="button">Giv adgang</button>
+        <button class="btn" id="btn-demo-from-permission" type="button">Demo-tilstand</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GPS permission denied -->
+  <section class="screen dim" id="screen-denied" hidden>
+    <div class="card">
+      <h2>GPS er blokeret</h2>
+      <p>Appen har ikke lov til at se din position. Sådan slår du det til i Chrome: tryk på hængelåsen eller ⋮, vælg Webstedsindstillinger, Placering, og vælg Tillad. Åbn derefter appen igen.</p>
+      <p>Du kan også prøve appen i demo-tilstand, hvor en simuleret bil kører rundt i København.</p>
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-retry-permission" type="button">Prøv igen</button>
+        <button class="btn" id="btn-demo-from-denied" type="button">Demo-tilstand</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Destination search -->
+  <section class="screen solid" id="screen-search" hidden>
+    <div class="card search-card">
+      <div class="search-row">
+        <button class="btn btn-icon" id="btn-search-back" type="button" aria-label="Tilbage">&lt;</button>
+        <input class="search-input" id="search-input" type="search" inputmode="search" autocomplete="off"
+               autocapitalize="off" spellcheck="false" placeholder="Adresse eller sted" aria-label="Søg destination">
+      </div>
+      <div class="status-line" id="search-status" aria-live="polite"></div>
+      <ul class="results" id="search-results"></ul>
+      <div class="attribution">
+        Søgning: <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a>.
+        Kortdata © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragydere.
+      </div>
+    </div>
+  </section>
+
+  <!-- Route confirmation with a neon overview map -->
+  <section class="screen solid" id="screen-confirm" hidden>
+    <div class="card confirm-card">
+      <canvas class="route-map" id="route-map" aria-label="Oversigt over ruten"></canvas>
+      <div class="confirm-info">
+        <div class="confirm-title" id="confirm-title"></div>
+        <div class="confirm-sub" id="confirm-sub"></div>
+        <div class="confirm-stats" id="confirm-stats"></div>
+        <div class="status-line" id="confirm-status" aria-live="polite"></div>
+        <div class="actions">
+          <button class="btn btn-primary btn-big" id="btn-start" type="button" disabled>Start navigation</button>
+          <button class="btn" id="btn-confirm-back" type="button">Tilbage</button>
+        </div>
+        <div class="attribution" style="margin-top:12px">
+          Rute: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a>.
+          © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragydere.
+          <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Ret kortet</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section class="screen solid" id="screen-settings" hidden>
+    <div class="card">
+      <h2>Indstillinger</h2>
+      <div class="settings-grid">
+        <div class="label">Tema</div>
+        <div class="seg" id="set-theme"></div>
+        <div class="label">Enheder</div>
+        <div class="seg" id="set-units">
+          <button class="btn" type="button" data-value="metric">KM</button>
+          <button class="btn" type="button" data-value="imperial">Miles</button>
+        </div>
+        <div class="label">Billedrate</div>
+        <div class="seg" id="set-fps">
+          <button class="btn" type="button" data-value="30">30 FPS</button>
+          <button class="btn" type="button" data-value="60">60 FPS</button>
+        </div>
+        <div class="label">Vis FPS</div>
+        <div class="seg" id="set-showfps">
+          <button class="btn" type="button" data-value="false">Fra</button>
+          <button class="btn" type="button" data-value="true">Til</button>
+        </div>
+        <div class="label">Demo</div>
+        <div class="seg" id="set-demo">
+          <button class="btn" type="button" data-value="false">Fra</button>
+          <button class="btn" type="button" data-value="true">Til</button>
+        </div>
+        <div class="label">Data</div>
+        <div class="seg">
+          <button class="btn" type="button" id="btn-clear-cache">Ryd cache</button>
+        </div>
+      </div>
+      <div class="about" id="about"></div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btn-settings-back" type="button">Tilbage</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stop navigation confirmation -->
+  <section class="screen dim" id="screen-stop" hidden>
+    <div class="card" style="max-width:480px">
+      <h2>Stop navigation?</h2>
+      <div class="actions">
+        <button class="btn btn-danger btn-big" id="btn-stop-yes" type="button">Ja</button>
+        <button class="btn btn-big" id="btn-stop-no" type="button">Nej</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Arrived -->
+  <section class="screen dim" id="screen-arrived" hidden>
+    <div class="card">
+      <div class="goal-text">ANKOMMET</div>
+      <p id="arrived-name"></p>
+      <div class="actions" style="justify-content:center">
+        <button class="btn btn-primary btn-big" id="btn-arrived-ok" type="button">OK</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Crash screen -->
+  <section class="screen solid" id="screen-error" hidden>
+    <div class="card">
+      <h2>Noget gik galt</h2>
+      <p id="error-message">Appen stødte på en uventet fejl.</p>
+      <p>Din rute er gemt og bliver genoptaget, når appen starter igen.</p>
+      <div class="actions">
+        <button class="btn btn-primary btn-big" id="btn-restart" type="button">Genstart</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" role="status" hidden></div>
+
+  <div id="rotate">
+    <div class="rotate-phone"></div>
+    <div>DREJ TELEFONEN<br>Outrun GPS kører i liggende format</div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
