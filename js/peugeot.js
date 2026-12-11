@@ -8,10 +8,12 @@
  * Danish number plate (red frame, blue EU band), black door mirrors.
  * Proportions are measured on a straight rear photo of a 405 (the roof is
  * about 58% of the body width, the rear window about 80%), then the lower
- * half is flared out arcade style: the tail lights 2 pixels wider on each
- * side, the bumper and everything under it 4, with the tyres moved out to
- * match. So the bumper is a little wider than the mirrors, and the car
- * stands planted on the road like the arcade racers.
+ * half is flared out arcade style: the bumper and everything under it 4
+ * pixels wider on each side, with the tyres moved out to match, and the
+ * boot lid and tail lights almost as wide as the bumper, boxy like the
+ * real car's rear (the lamps are 1 pixel in from the bumper's ends, the
+ * boot lid 2). So the bumper is a little wider than the mirrors, and the
+ * car stands planted on the road like the arcade racers.
  *
  * HOW TO EDIT THE CAR
  * The sprite below IS the picture: one string per row, one character per
@@ -82,27 +84,27 @@ export const PEUGEOT_ROWS = [
   "....KKKKKKKkkWWWGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGWWWkkKKKKKKK....",
   "....KKKKKKKkkWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWkkKKKKKKK....",
   "....KKKKKHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHKKKKK....",
-  ".........gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg.........",
-  "........gWwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwWg........",
-  "........gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg........",
-  "........gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg........",
-  "........gWWWWWWWWWggWggWggWggWggWggWggWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWggggggWWWWWWWWWWWWWWWWWg........",
-  "........gWWWWWWWWWggWggWggWggWggWggWggWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWggggggWWWWWWWWWWWWWWWWWg........",
-  "........gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg........",
-  "........gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg........",
-  "........wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww........",
-  ".......llllllllllllllllllllllllssssssssssssssssssssssssssssssssssssssssssllllllllllllllllllllllll.......",
-  ".......lPPPPPPPPPPPPlPPPPPPPPPlSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSlPPPPPPPPPlPPPPPPPPPPPPl.......",
-  ".......lLLLLLLLLLLLLlLLLLLLLLLlsssssssssssssssssssSAASssssssssssssssssssslLLLLLLLLLlLLLLLLLLLLLLl.......",
-  ".......lLLLLLLLLLLLLlLLLLLLLLLlSSSSSSSSSSSSSSSSSSSAggASSSSSSSSSSSSSSSSSSSlLLLLLLLLLlLLLLLLLLLLLLl.......",
-  ".......lLLLLLLLLLLLLlLLLLLLLLLlsssssssssssssssssssAggAssssssssssssssssssslLLLLLLLLLlLLLLLLLLLLLLl.......",
-  ".......lLLLLLLLLLLLLlLLLLLLLLLlSSSSSSSSSSSSSSSSSSSAggASSSSSSSSSSSSSSSSSSSlLLLLLLLLLlLLLLLLLLLLLLl.......",
-  ".......lpppppppppppplppppppppplsssssssssssssssssssAggAssssssssssssssssssslppppppppplppppppppppppl.......",
-  ".......lpppppppppppplppppppppplSSSSSSSSSSSSSSSSSSSSAASSSSSSSSSSSSSSSSSSSSlppppppppplppppppppppppl.......",
-  ".......lpppppppppppplppppppppplsssssssssssssssssssssssssssssssssssssssssslppppppppplppppppppppppl.......",
-  ".......llllllllllllllllllllllllSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSllllllllllllllllllllllll.......",
-  ".......gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg.......",
-  ".......wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww.......",
+  ".....gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg.....",
+  "....gWwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwWg....",
+  "....gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg....",
+  "....gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg....",
+  "....gWWWWWWWWWWWWWggWggWggWggWggWggWggWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWggggggWWWWWWWWWWWWWWWWWWWWWg....",
+  "....gWWWWWWWWWWWWWggWggWggWggWggWggWggWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWggggggWWWWWWWWWWWWWWWWWWWWWg....",
+  "....gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg....",
+  "....gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg....",
+  "....wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww....",
+  "...llllllllllllllllllllllllllllssssssssssssssssssssssssssssssssssssssssssllllllllllllllllllllllllllll...",
+  "...lPPPPPPPPPPPPPPlPPPPPPPPPPPlSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSlPPPPPPPPPPPlPPPPPPPPPPPPPPl...",
+  "...lLLLLLLLLLLLLLLlLLLLLLLLLLLlsssssssssssssssssssSAASssssssssssssssssssslLLLLLLLLLLLlLLLLLLLLLLLLLLl...",
+  "...lLLLLLLLLLLLLLLlLLLLLLLLLLLlSSSSSSSSSSSSSSSSSSSAggASSSSSSSSSSSSSSSSSSSlLLLLLLLLLLLlLLLLLLLLLLLLLLl...",
+  "...lLLLLLLLLLLLLLLlLLLLLLLLLLLlsssssssssssssssssssAggAssssssssssssssssssslLLLLLLLLLLLlLLLLLLLLLLLLLLl...",
+  "...lLLLLLLLLLLLLLLlLLLLLLLLLLLlSSSSSSSSSSSSSSSSSSSAggASSSSSSSSSSSSSSSSSSSlLLLLLLLLLLLlLLLLLLLLLLLLLLl...",
+  "...lpppppppppppppplppppppppppplsssssssssssssssssssAggAssssssssssssssssssslppppppppppplppppppppppppppl...",
+  "...lpppppppppppppplppppppppppplSSSSSSSSSSSSSSSSSSSSAASSSSSSSSSSSSSSSSSSSSlppppppppppplppppppppppppppl...",
+  "...lpppppppppppppplppppppppppplsssssssssssssssssssssssssssssssssssssssssslppppppppppplppppppppppppppl...",
+  "...llllllllllllllllllllllllllllSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSllllllllllllllllllllllllllll...",
+  "...gWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWg...",
+  "...wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww...",
   "..KkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkK..",
   "..KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK..",
   "..KnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnK..",
@@ -161,15 +163,20 @@ const TREAD_LAST = 71;
  * @param roll    -2..2: the roof leans this many steps right (+) or left (-)
  * @param tread   0/1: tyre tread phase
  * @param bounce  0/1: the body sits one pixel lower
+ * @param turn    -2..2: the car yaws this many steps (+ = nose right); the
+ *                glasshouse sits further forward than the rear end, so it
+ *                moves towards the turn, the roof most (see glassShift).
+ *                It replaces the roll's lean of the glasshouse.
  */
-export function frameRows({ roll = 0, tread = 0, bounce = 0 } = {}, rows = PEUGEOT_ROWS) {
+export function frameRows({ roll = 0, tread = 0, bounce = 0, turn = 0 } = {}, rows = PEUGEOT_ROWS) {
   const out = rows.slice();
   const blank = '.'.repeat(SPRITE_WIDTH);
   if (bounce) {
     for (let y = TYRE_TOP - 1; y >= 1; y--) out[y] = out[y - 1];
     out[0] = blank;
   }
-  if (roll) {
+  const yaw = Math.max(-2, Math.min(2, Math.round(turn || 0)));
+  if (roll || yaw) {
     // The body leans in three blocks split at its natural lines, so no
     // part (a tail light, the plate) gets a kink: the glasshouse moves the
     // most, the boot lid and lights half as much, the bumper stays.
@@ -177,7 +184,8 @@ export function frameRows({ roll = 0, tread = 0, bounce = 0 } = {}, rows = PEUGE
     const boot = Math.trunc(lean / 2);
     for (let y = 0; y < TYRE_TOP; y++) {
       const row = y - (bounce ? 1 : 0); // the body may have moved down
-      const shift = row < BOOT_TOP ? lean : row < BUMPER_TOP ? boot : 0;
+      const glass = yaw ? glassShift(yaw, row) : lean;
+      const shift = row < BOOT_TOP ? glass : row < BUMPER_TOP ? boot : 0;
       if (shift) out[y] = shiftRow(out[y], shift);
     }
   }
@@ -358,6 +366,29 @@ export function turnRows(rows, turn) {
   return grid.map((r) => r.join(''));
 }
 
+/**
+ * How far (sprite pixels, + = right) the glasshouse row `row` moves when the
+ * car yaws `turn` steps: seen from behind, a car turning right shows its
+ * right side, and everything further forward than the rear end moves right
+ * with it, the rear window's base by GLASS_YAW[level][0], the roof by
+ * GLASS_YAW[level][1]. So the side windows line up over the flank and the
+ * boot lid shows its length on the other side.
+ */
+export function glassShift(turn, row) {
+  const level = Math.max(-2, Math.min(2, Math.round(turn || 0)));
+  if (!level) return 0;
+  const [base, roof] = GLASS_YAW[Math.abs(level)];
+  const up = Math.max(0, Math.min(1, (BOOT_TOP - 1 - row) / (BOOT_TOP - 1)));
+  return Math.sign(level) * Math.round(base + (roof - base) * up);
+}
+
+// Glasshouse shift per turn level: [at the rear window's base, at the roof].
+const GLASS_YAW = [
+  [0, 0],
+  [2, 3],
+  [4, 6],
+];
+
 function shiftRow(row, n) {
   const pad = '.'.repeat(Math.abs(n));
   return n > 0 ? (pad + row).slice(0, row.length) : (row + pad).slice(-n);
@@ -391,7 +422,7 @@ function getFrame(braking, frame) {
   const key = `${braking ? 1 : 0}${roll}${turn}${tread}${bounce}`;
   let img = frames.get(key);
   if (!img) {
-    img = renderToCanvas(turnRows(frameRows({ roll, tread, bounce }), turn), braking ? BRAKE_PALETTE : PALETTE);
+    img = renderToCanvas(turnRows(frameRows({ roll, tread, bounce, turn }), turn), braking ? BRAKE_PALETTE : PALETTE);
     frames.set(key, img);
   }
   return img;

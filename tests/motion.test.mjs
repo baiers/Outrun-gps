@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAR_MOTION } from '../js/config.js';
 import { CarMotion, bumpHash, stepLevel } from '../js/carmotion.js';
-import { PEUGEOT_ROWS, SPRITE_HEIGHT, SPRITE_WIDTH, TURN_PAD, TYRE_TOP, frameRows, turnRows, turnShift } from '../js/peugeot.js';
+import { PEUGEOT_ROWS, SPRITE_HEIGHT, SPRITE_WIDTH, TURN_PAD, TYRE_TOP, frameRows, glassShift, turnRows, turnShift } from '../js/peugeot.js';
 import { revSegmentsLit } from '../js/hud.js';
 import { hillHeight } from '../js/sky.js';
 
@@ -264,10 +264,38 @@ test('the car flares out towards the bottom, tyres inside the body', () => {
   const lights = span(35);
   const bumper = span(45);
   assert.ok(roof.w < boot.w && boot.w < lights.w && lights.w < bumper.w, 'wider towards the bottom');
-  assert.ok(bumper.w - boot.w >= 10, `bumper ${bumper.w} vs boot ${boot.w}`);
+  // Like the real 405, the boot lid and the tail lights are almost as wide
+  // as the bumper: the flare is in the glasshouse, not the rear end.
+  assert.ok(bumper.w - lights.w <= 2, `bumper ${bumper.w} vs lights ${lights.w}`);
+  assert.ok(bumper.w - boot.w <= 4, `bumper ${bumper.w} vs boot ${boot.w}`);
+  assert.ok(boot.w - roof.w >= 40, `boot ${boot.w} vs roof ${roof.w}`);
   const mirrors = span(19);
   assert.ok(bumper.w > mirrors.w, 'the bumper reaches past the mirrors');
   const tyres = span(66);
   assert.ok(tyres.a >= span(52).a && tyres.b <= span(52).b, 'tyres under the body');
   assert.equal(PEUGEOT_ROWS[66][Math.floor(SPRITE_WIDTH / 2)], '.', 'a gap between the tyres');
+});
+
+test('in a turn the glasshouse moves towards the turn, the roof most', () => {
+  const left = (r) => r.search(/[^.]/);
+  for (const bounce of [0, 1]) {
+    const straight = frameRows({ bounce });
+    const right = frameRows({ roll: -2, turn: 2, bounce });
+    const roof = 1 + bounce;
+    const base = 20 + bounce;
+    assert.equal(left(right[roof]) - left(straight[roof]), glassShift(2, 1), 'the roof moves right');
+    assert.equal(left(right[base]) - left(straight[base]), glassShift(2, 20), 'the rear window base moves right');
+    assert.ok(glassShift(2, 1) > glassShift(2, 20) && glassShift(2, 20) >= 3, 'the roof moves most');
+    assert.equal(right[45 + bounce], straight[45 + bounce], 'the bumper stays');
+    // Turning left mirrors it, and no pixel of the glasshouse is lost.
+    const leftTurn = frameRows({ roll: 2, turn: -2, bounce });
+    assert.equal(left(straight[roof]) - left(leftTurn[roof]), glassShift(2, 1));
+    for (let y = 0; y < 21 + bounce; y++) {
+      const count = (r) => r.replace(/\./g, '').length;
+      assert.equal(count(right[y]), count(straight[y]), `row ${y} kept whole turning right`);
+      assert.equal(count(leftTurn[y]), count(straight[y]), `row ${y} kept whole turning left`);
+    }
+  }
+  assert.equal(glassShift(0, 5), 0);
+  assert.ok(glassShift(1, 5) > 0 && glassShift(1, 5) < glassShift(2, 5), 'half a turn, less shift');
 });
