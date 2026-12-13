@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAR_MOTION } from '../js/config.js';
 import { CarMotion, bumpHash, stepLevel } from '../js/carmotion.js';
-import { PEUGEOT_ROWS, SPRITE_HEIGHT, SPRITE_WIDTH, TURN_PAD, TYRE_TOP, frameRows, glassShift, turnRows, turnShift } from '../js/peugeot.js';
+import { PEUGEOT_ROWS, SPRITE_HEIGHT, SPRITE_WIDTH, TURN_PAD, TYRE_TOP, carRows, frameRows, glassShift, rearWidth, squeezeRows, turnRows, turnShift } from '../js/peugeot.js';
 import { revSegmentsLit } from '../js/hud.js';
 import { hillHeight } from '../js/sky.js';
 
@@ -214,7 +214,7 @@ test('CarMotion: a lean hovering at a frame boundary does not flick', () => {
   assert.ok(changes <= 1, `frame changed ${changes} times`);
 });
 
-test('turnRows: turn frames show the flank on the side the car turns to', () => {
+test('turn frames show the flank on the side the car turns to, the car centred', () => {
   const opaque = (rows) => rows.join('').replace(/\./g, '').length;
   const edges = (rows) => {
     let left = Infinity;
@@ -224,31 +224,57 @@ test('turnRows: turn frames show the flank on the side the car turns to', () => 
       if (a >= 0) left = Math.min(left, a);
       for (let x = r.length - 1; x >= 0; x--) if (r[x] !== '.') { right = Math.max(right, x); break; }
     }
-    return { left, right };
+    return { left, right, centre: (left + right) / 2 };
   };
-  const straight = turnRows(PEUGEOT_ROWS, 0);
+  const straight = carRows();
   assert.ok(straight.every((r) => r.length === SPRITE_WIDTH + 2 * TURN_PAD), 'padded width');
   assert.deepEqual(straight.map((r) => r.slice(TURN_PAD, TURN_PAD + SPRITE_WIDTH)), PEUGEOT_ROWS, 'turn 0 is the plain car');
+  const plate = 52;
+  const plateText = PEUGEOT_ROWS[plate].slice(39, 65); // B...B: the number plate
   for (const turn of [-2, -1, 1, 2]) {
-    const rows = turnRows(PEUGEOT_ROWS, turn);
+    const rows = carRows({ roll: -turn, turn });
     assert.equal(rows.length, SPRITE_HEIGHT);
     assert.ok(rows.every((r) => r.length === SPRITE_WIDTH + 2 * TURN_PAD), `width ${turn}`);
     assert.ok(opaque(rows) > opaque(straight), `turn ${turn} adds the side`);
+    assert.ok(Math.abs(edges(rows).centre - edges(straight).centre) <= 2, `turn ${turn} keeps the car centred`);
+    // The rear moves away from the flank, the plate with it, not mirrored.
+    const at = rows[plate].indexOf(plateText);
+    assert.ok(at >= 0, `turn ${turn}: the plate is whole`);
+    assert.ok(Math.sign(at - straight[plate].indexOf(plateText)) === -Math.sign(turn), `turn ${turn}: the rear moves`);
+    assert.ok(Math.sign(turnShift(turn)) === -Math.sign(turn));
+    assert.ok(rearWidth(turn) < SPRITE_WIDTH, 'seen at an angle the rear is narrower');
   }
-  assert.ok(edges(turnRows(PEUGEOT_ROWS, 2)).right > edges(turnRows(PEUGEOT_ROWS, 1)).right, 'harder turn, more side');
-  // Right turn: the rear moves left, the right flank sticks out further right
-  // than the mirror-less body did.
-  const plate = 52;
-  const shift = turnShift(2);
-  assert.ok(shift < 0);
-  const plateCols = [39, 65]; // B...B: the number plate
-  assert.equal(
-    turnRows(PEUGEOT_ROWS, 2)[plate].slice(TURN_PAD + shift + plateCols[0], TURN_PAD + shift + plateCols[1]),
-    PEUGEOT_ROWS[plate].slice(...plateCols),
-    'plate moved with the rear, not mirrored',
-  );
-  assert.equal(turnShift(-2), -shift);
-  assert.ok(edges(turnRows(PEUGEOT_ROWS, -2)).left < edges(straight).left + 1, 'left turn shows the left flank');
+  assert.ok(edges(carRows({ turn: 2 })).right > edges(carRows({ turn: 1 })).right, 'harder turn, more side');
+  assert.ok(edges(carRows({ turn: -2 })).left < edges(carRows({ turn: -1 })).left, 'harder turn left, more side');
+  // The full turn shows about twice the side of half a turn.
+  const side = (turn) => edges(carRows({ turn })).right - edges(straight).right;
+  assert.ok(side(2) >= 2 * side(1) - 4, `side ${side(1)} then ${side(2)}`);
+});
+
+test('squeezeRows: the rear gets narrower without losing any small detail', () => {
+  const runs = (row) => row.match(/(.)\1*/g);
+  for (const turn of [-2, -1, 1, 2]) {
+    const rows = squeezeRows(PEUGEOT_ROWS, turn);
+    assert.equal(rows[0].length, rearWidth(turn), `turn ${turn} width`);
+    rows.forEach((row, y) => {
+      const before = runs(PEUGEOT_ROWS[y]);
+      const after = runs(row);
+      assert.deepEqual(after.map((r) => r[0]), before.map((r) => r[0]), `turn ${turn} row ${y}: same pixels in the same order`);
+      before.forEach((r, i) => {
+        if (r.length <= 4) assert.equal(after[i].length, r.length, `turn ${turn} row ${y}: a small detail keeps its size`);
+      });
+    });
+  }
+  // The far half loses most: turning right that is the left one, measured
+  // from the number plate in the middle.
+  const plate = PEUGEOT_ROWS[52].slice(39, 65);
+  const halves = (row) => [row.indexOf(plate), row.length - row.indexOf(plate) - plate.length];
+  const [left0, right0] = halves(PEUGEOT_ROWS[52]);
+  const [left2, right2] = halves(squeezeRows(PEUGEOT_ROWS, 2)[52]);
+  assert.ok(left0 - left2 > right0 - right2, 'turning right, the left half loses most');
+  const [left3, right3] = halves(squeezeRows(PEUGEOT_ROWS, -2)[52]);
+  assert.ok(right0 - right3 > left0 - left3, 'turning left, the right half loses most');
+  assert.equal(squeezeRows(PEUGEOT_ROWS, 0), PEUGEOT_ROWS);
 });
 
 test('the car flares out towards the bottom, tyres inside the body', () => {
@@ -278,47 +304,53 @@ test('the car flares out towards the bottom, tyres inside the body', () => {
 
 test('in a turn the glasshouse moves towards the turn, the roof most', () => {
   const left = (r) => r.search(/[^.]/);
+  const right = (r) => r.length - 1 - [...r].reverse().join('').search(/[^.]/);
   for (const bounce of [0, 1]) {
-    const straight = frameRows({ bounce });
-    const right = frameRows({ roll: -2, turn: 2, bounce });
+    const straight = turnRows(frameRows({ bounce }), 0, bounce);
+    const turnRight = turnRows(frameRows({ roll: -2, turn: 2, bounce }), 2, bounce);
+    const turnLeft = turnRows(frameRows({ roll: 2, turn: -2, bounce }), -2, bounce);
     const roof = 1 + bounce;
-    const base = 20 + bounce;
-    assert.equal(left(right[roof]) - left(straight[roof]), glassShift(2, 1), 'the roof moves right');
-    assert.equal(left(right[base]) - left(straight[base]), glassShift(2, 20), 'the rear window base moves right');
+    const base = 16 + bounce;
+    const bumper = 45 + bounce;
+    // Measured against the bumper, which keeps still on the rear.
+    const moved = (rows, y, edge) => edge(rows[y]) - edge(rows[bumper]) - (edge(straight[y]) - edge(straight[bumper]));
+    assert.equal(moved(turnRight, roof, left), glassShift(2, 1), 'the roof moves right');
+    assert.equal(moved(turnRight, base, left), glassShift(2, 16), 'the rear window moves right');
+    assert.equal(moved(turnLeft, roof, right), -glassShift(2, 1), 'turning left, the roof moves left');
     assert.ok(glassShift(2, 1) > glassShift(2, 20) && glassShift(2, 20) >= 3, 'the roof moves most');
-    assert.equal(right[45 + bounce], straight[45 + bounce], 'the bumper stays');
-    // Turning left mirrors it, and no pixel of the glasshouse is lost.
-    const leftTurn = frameRows({ roll: 2, turn: -2, bounce });
-    assert.equal(left(straight[roof]) - left(leftTurn[roof]), glassShift(2, 1));
-    for (let y = 0; y < 21 + bounce; y++) {
-      const count = (r) => r.replace(/\./g, '').length;
-      assert.equal(count(right[y]), count(straight[y]), `row ${y} kept whole turning right`);
-      assert.equal(count(leftTurn[y]), count(straight[y]), `row ${y} kept whole turning left`);
+    // The rear window is whole: the flank only comes after it.
+    for (let y = roof; y <= base; y++) {
+      const plain = straight[y].replace(/^\.+|\.+$/g, '');
+      assert.equal(turnRight[y].slice(left(turnRight[y]), left(turnRight[y]) + plain.length), plain, `row ${y} kept whole turning right`);
+      const r = right(turnLeft[y]) + 1;
+      assert.equal(turnLeft[y].slice(r - plain.length, r), plain, `row ${y} kept whole turning left`);
     }
   }
   assert.equal(glassShift(0, 5), 0);
   assert.ok(glassShift(1, 5) > 0 && glassShift(1, 5) < glassShift(2, 5), 'half a turn, less shift');
 });
 
-test('a turn frame shows the whole side, bonnet and front wheel included', () => {
+test('a turn frame shows the whole side, bonnet and both wheels included', () => {
   for (const turn of [2, -2]) {
-    const rows = turnRows(frameRows({ roll: -turn, turn }), turn);
-    // How far out (from the car's centre) each row reaches on the flank side.
+    const rows = carRows({ roll: -turn, turn });
+    // Reading each row from the car's rear corner outwards on the flank side.
+    const out = rows.map((r) => (turn > 0 ? r : [...r].reverse().join('')));
     const reach = (y) => {
-      const r = rows[y];
-      if (turn > 0) {
-        let x = r.length - 1;
-        while (x >= 0 && r[x] === '.') x--;
-        return x;
-      }
-      return r.length - 1 - r.search(/[^.]/);
+      let x = out[y].length - 1;
+      while (x >= 0 && out[y][x] === '.') x--;
+      return x;
     };
-    const wing = Math.max(...[24, 25, 26, 27].map(reach));
-    const bonnet = Math.max(...[14, 15, 16, 17, 18].map(reach));
+    const wing = Math.max(...[22, 23, 24, 25, 26, 27].map(reach));
+    const bonnet = Math.max(...[13, 14, 15, 16, 17, 18].map(reach));
     assert.ok(wing - bonnet <= 1, `${turn}: the bonnet runs to the front (${bonnet} vs ${wing})`);
-    // The front tyre: tyre pixels well beyond the rear tyre, past a gap.
-    const tyreRow = rows[65].replace(/[^kKm]/g, '.');
-    const side = turn > 0 ? tyreRow : [...tyreRow].reverse().join('');
-    assert.match(side, /k\.+[kKm]+\.*$/, `${turn}: a front tyre at the far end`);
+    // The far end of the side rises (it is further away): the sill ends higher.
+    const corner = reach(30) - 27;
+    const sillAt = (x) => out.findIndex((r, y) => y > 50 && r[x] === 'k');
+    assert.ok(sillAt(corner + 24) < sillAt(corner + 8), `${turn}: the side rises towards the front`);
+    // Two wheels with silver hubs: the rear one by the rear corner, the front one near the far end.
+    const hubs = [];
+    out.forEach((r, y) => [...r].forEach((c, x) => c === 'n' && y > 40 && hubs.push(x - corner)));
+    assert.ok(hubs.some((x) => x >= -2 && x <= 6), `${turn}: the rear wheel shows (${hubs})`);
+    assert.ok(hubs.some((x) => x >= 18 && x <= 28), `${turn}: the front wheel shows (${hubs})`);
   }
 });
