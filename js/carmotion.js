@@ -6,8 +6,8 @@
  *   bounce  the body dips a pixel over bumps in the road (its shadow
  *           stays on the ground)
  *   turn    in a corner the car yaws against the camera, so you see its
- *           side (the right side in a right turn): 0 to turnSteps frames
- *           of the car sheet, 10 degrees each
+ *           side (the right side in a right turn): 0 to turnSteps steps
+ *           of turnStepDeg degrees, each a frame of the car sheet
  *   slide   and the whole car swings a little towards the outside
  *   dust    and in a hard corner the rear tyres kick up puffs of dust
  *

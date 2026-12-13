@@ -1,13 +1,16 @@
 """Dev tool: packs a rendered car into the sprite sheets the app draws.
 
-Input: a folder of frames rendered round the car in 10 degree steps,
-car_000.png .. car_350.png and shadow_000.png .. shadow_350.png, all the
-same size (the app reads it from the JSON) with transparency, the car's
-centre at the frame's
-centre column (angle 0 = rear to the camera, 90 = nose pointing right).
+Input: a folder of frames rendered round the car, car_AAA.png and
+shadow_AAA.png for each angle AAA in degrees (000 = rear to the camera,
+090 = nose pointing right), all the same size (the app reads it from the
+JSON) with transparency and the car's centre at the frame's centre
+column. Any set of angles works, as long as it has 000; the app turns the
+car in CAR_MOTION.turnStepDeg steps and draws the nearest angle, so
+render those steps near 000 (for example every 5 degrees up to 30 each
+way, every 10 beyond).
 
 Output (assets/car/):
-  peugeot405.png         the 36 car frames, COLUMNS per row
+  peugeot405.png         the car frames by angle, COLUMNS per row
   peugeot405-shadow.png  their shadows, same layout
   peugeot405.json        layout and what js/carsprite.js needs to know:
                          the ground row, the body's width and height
@@ -28,8 +31,6 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets' / 'car'
 COLUMNS = 6
-STEP = 10
-ANGLES = list(range(0, 360, STEP))
 
 CREDIT = {
     'model': 'Peugeot 405 GLX 1987',
@@ -37,7 +38,7 @@ CREDIT = {
     'source': 'Sketchfab',
     'license': 'CC BY 4.0',
     'license_url': 'https://creativecommons.org/licenses/by/4.0/',
-    'changes': 'repainted white, number plate left blank, rendered to 36 pixel art frames',
+    'changes': 'repainted white, number plate left blank, rendered as pixel art frames',
 }
 
 # The 405 in metres: half the rear track, and the rear axle behind the centre.
@@ -116,6 +117,9 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     src = Path(sys.argv[1])
+    ANGLES = sorted(int(p.stem[4:]) for p in src.glob('car_[0-9][0-9][0-9].png'))
+    if 0 not in ANGLES:
+        sys.exit('no car_000.png (the car seen from straight behind)')
     size = load(src / 'car_000.png', None).size
     FRAME_W, FRAME_H = size
     cars = [load(src / f'car_{a:03d}.png', size) for a in ANGLES]
@@ -162,7 +166,6 @@ def main():
         'frameWidth': FRAME_W,
         'frameHeight': FRAME_H,
         'columns': COLUMNS,
-        'angleStep': STEP,
         'groundRow': ground,
         'bodyWidth': body,
         'carHeight': bbox[3] - bbox[1],

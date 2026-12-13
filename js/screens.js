@@ -309,7 +309,7 @@ export class Screens {
       'Ruteberegning: FOSSGIS OSRM. Adressesøgning: Photon af Komoot.',
       '3D-verden: OpenStreetMap-data via Overpass API. Bygningshøjder er ofte anslået.',
       'Skrifttype: Press Start 2P af CodeMan38 (SIL Open Font License).',
-      'Bilen: 3D-modellen "Peugeot 405 GLX 1987" af Mpgs.studio3DModels (Sketchfab), CC BY 4.0. Malet hvid, nummerpladen tom, tegnet som pixel art i 36 vinkler.',
+      'Bilen: 3D-modellen "Peugeot 405 GLX 1987" af Mpgs.studio3DModels (Sketchfab), CC BY 4.0. Malet hvid, nummerpladen tom, tegnet som pixel art i 42 vinkler.',
       'Ingen sporing, ingen cookies. Alt gemmes kun på din telefon.',
     ];
     for (const text of lines) {

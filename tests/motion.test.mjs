@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { CAR_MOTION } from '../js/config.js';
 import { CarMotion, bumpHash, stepLevel } from '../js/carmotion.js';
 import { readFileSync } from 'node:fs';
-import { brakeColour, frameForTurn, isLight, lightUp } from '../js/carsprite.js';
+import { brakeColour, frameForAngle, isLight, lightUp } from '../js/carsprite.js';
 import { revSegmentsLit } from '../js/hud.js';
 import { hillHeight } from '../js/sky.js';
 
@@ -47,7 +47,7 @@ test('CarMotion: a right turn shows the right side and swings the car out left',
 test('CarMotion: a gentle sweep leans less than a sharp corner', () => {
   // Motorway bend: 110 km/h on a 1 km radius is about 1.7 deg/s.
   const { last } = drive(new CarMotion(), 3, 30.5, 1.75);
-  assert.equal(last.turn, 1, 'one step: 10 degrees');
+  assert.equal(last.turn * CAR_MOTION.turnStepDeg, 10, '10 degrees from behind, a third of a sharp corner');
 });
 
 test('CarMotion: a jump in heading is not a corner', () => {
@@ -172,7 +172,7 @@ test('CarMotion: a lean hovering at a frame boundary does not flick', () => {
   assert.ok(changes <= 1, `frame changed ${changes} times`);
 });
 
-test('the car sheet: 36 frames round the car, laid out as the JSON says', () => {
+test('the car sheet: frames round the car, laid out as the JSON says', () => {
   const meta = JSON.parse(readFileSync(new URL('../assets/car/peugeot405.json', import.meta.url), 'utf8'));
   const png = readFileSync(new URL('../assets/car/peugeot405.png', import.meta.url));
   const shadow = readFileSync(new URL('../assets/car/peugeot405-shadow.png', import.meta.url));
@@ -180,42 +180,47 @@ test('the car sheet: 36 frames round the car, laid out as the JSON says', () => 
   const rows = Math.ceil(meta.frames.length / meta.columns);
   assert.deepEqual(size(png), [meta.columns * meta.frameWidth, rows * meta.frameHeight]);
   assert.deepEqual(size(shadow), size(png), 'the shadows share the layout');
-  assert.equal(meta.frames.length, 360 / meta.angleStep);
+  assert.equal(meta.frames[0].angle, 0, 'straight behind comes first');
   meta.frames.forEach((f, i) => {
-    assert.equal(f.angle, i * meta.angleStep);
+    if (i) assert.ok(f.angle > meta.frames[i - 1].angle && f.angle < 360, 'by angle');
     assert.equal(f.x, (i % meta.columns) * meta.frameWidth);
     assert.equal(f.y, Math.floor(i / meta.columns) * meta.frameHeight);
   });
   assert.ok(meta.groundRow > meta.carHeight && meta.groundRow <= meta.frameHeight, 'the car stands inside the frame');
   assert.ok(meta.bodyWidth > 40 && meta.bodyWidth < meta.frameWidth / 2, `body ${meta.bodyWidth}`);
   assert.match(meta.credit.license, /CC BY/, 'the model is credited');
-  // Every frame the car can turn to shows both tail lights and both rear
-  // tyres (for the brake glow and the dust).
+  // Every turn level has its own frame at exactly its angle, and shows
+  // both tail lights and both rear tyres (for the brake glow and the dust).
   for (let turn = -CAR_MOTION.turnSteps; turn <= CAR_MOTION.turnSteps; turn++) {
-    const f = meta.frames[frameForTurn(turn, meta.frames.length)];
+    const angle = (turn * CAR_MOTION.turnStepDeg + 360) % 360;
+    const f = meta.frames[frameForAngle(turn * CAR_MOTION.turnStepDeg, meta.frames)];
+    assert.equal(f.angle, angle, `turn ${turn}: a frame at ${angle} degrees`);
     assert.equal(f.lights.length, 2, `turn ${turn}: two tail lights`);
     assert.equal(f.dust.length, 2, `turn ${turn}: two rear tyres`);
   }
 });
 
-test('frameForTurn: a right turn shows the car with its nose to the right', () => {
+test('frameForAngle: a right turn shows the car with its nose to the right', () => {
   const meta = JSON.parse(readFileSync(new URL('../assets/car/peugeot405.json', import.meta.url), 'utf8'));
-  const n = meta.frames.length;
-  assert.equal(frameForTurn(0, n), 0);
-  assert.equal(frameForTurn(1, n), 1);
-  assert.equal(frameForTurn(-1, n), n - 1);
-  assert.equal(frameForTurn(-3, n), n - 3);
+  const { frames } = meta;
+  const at = (angle) => frames[frameForAngle(angle, frames)].angle;
+  assert.equal(at(0), 0);
+  assert.equal(at(-5), 355, 'negative angles wrap round');
+  assert.equal(at(361), 0);
+  assert.equal(at(44), 40, 'the nearest frame where there is none at the angle');
   // Turning right the rear swings left: the tail lights sit left of centre.
+  const step = CAR_MOTION.turnStepDeg;
   const centre = (turn) => {
-    const f = meta.frames[frameForTurn(turn, n)];
+    const f = frames[frameForAngle(turn * step, frames)];
     const xs = f.lights.flatMap(([x0, , x1]) => [x0, x1]);
     return (Math.min(...xs) + Math.max(...xs)) / 2;
   };
   const mid = meta.frameWidth / 2;
   assert.ok(Math.abs(centre(0) - mid) <= 2, 'straight: the rear is centred');
+  assert.ok(centre(1) < centre(0) && centre(-1) > centre(0), 'one step turns it');
   assert.ok(centre(CAR_MOTION.turnSteps) < mid - 10, 'turning right, the rear swings left');
   assert.ok(centre(-CAR_MOTION.turnSteps) > mid + 10, 'turning left, the rear swings right');
-  assert.ok(CAR_MOTION.turnSteps * meta.angleStep <= 40, 'no more than 40 degrees from behind');
+  assert.ok(CAR_MOTION.turnSteps * step <= 40, 'no more than 40 degrees from behind');
 });
 
 test('brake lights: the reds of the sheet light up, nothing else does', () => {

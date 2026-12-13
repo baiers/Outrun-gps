@@ -1,21 +1,23 @@
 /*
  * carsprite.js
  * ------------
- * The player car: a white Peugeot 405, drawn from a sheet of 36 pixel art
- * frames, one every 10 degrees round the car (assets/car/peugeot405.*).
+ * The player car: a white Peugeot 405, drawn from a sheet of pixel art
+ * frames round the car (assets/car/peugeot405.*): every 5 degrees up to 30
+ * degrees from straight behind, every 10 degrees beyond.
  * The frames are rendered from a 3D model, so every angle shares one
  * camera, one scale and one palette; tools/pack-car-sheet.py packs a new
  * render into the sheet and measures what this file needs (README, "The
  * car"). Model: "Peugeot 405 GLX 1987" by Mpgs.studio3DModels (Sketchfab),
  * CC BY 4.0, repainted white with a blank number plate.
  *
- * In a bend the car yaws against the camera (carmotion.js turn levels, one
- * frame step each), so you see its side. The shadow stays on the road
+ * In a bend the car yaws against the camera (carmotion.js turn levels,
+ * CAR_MOTION.turnStepDeg each), so you see its side. The shadow stays on the road
  * while the body dips a pixel over bumps, the tail lights flare up when
  * braking, and in a hard corner the rear tyres kick up dust.
  */
 
-import { log } from './utils.js';
+import { CAR_MOTION } from './config.js';
+import { log, wrapDeg } from './utils.js';
 
 const BASE = 'assets/car/peugeot405';
 
@@ -33,10 +35,18 @@ export function isLight(r, g, b) {
   return r > 140 && r > 1.6 * g && r > 1.6 * b;
 }
 
-/** The frame (0..frames-1) for turn level `turn` (+ = nose right), one step per level. */
-export function frameForTurn(turn, frames) {
-  const step = Math.round(turn || 0);
-  return ((step % frames) + frames) % frames;
+/** The index of the frame nearest to `angle` degrees (+ = nose to the right). */
+export function frameForAngle(angle, frames) {
+  let best = 0;
+  let bestOff = Infinity;
+  for (let i = 0; i < frames.length; i++) {
+    const off = Math.abs(wrapDeg(frames[i].angle - angle));
+    if (off < bestOff) {
+      best = i;
+      bestOff = off;
+    }
+  }
+  return best;
 }
 
 /**
@@ -162,7 +172,7 @@ export class CarSprite {
   draw(ctx, x, y, scale, braking = false, frame = {}) {
     if (!this.ready) return;
     const { frameWidth: W, frameHeight: H, frames } = this.meta;
-    const f = frames[frameForTurn(frame.turn, frames.length)];
+    const f = frames[frameForAngle((frame.turn || 0) * CAR_MOTION.turnStepDeg, frames)];
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.shadow, f.x, f.y, W, H, x, y, W * scale, H * scale);
     const dy = y + (frame.bounce ? scale : 0); // the body dips, the shadow stays
