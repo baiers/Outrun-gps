@@ -8,11 +8,11 @@
  *           Drawn at a LOW resolution (about 270 pixels tall) and stretched
  *           to the screen with hard pixel edges: the 16-bit look, and cheap
  *           enough for a phone.
- *   #car    the Peugeot sprite at the phone's real pixel density. Its size
- *           and position come from the 3D camera (a 405 is 1.72 m wide). It
- *           is redrawn only when its animation frame changes (rolling
- *           tyres, bumps, leaning in corners: carmotion.js); the swing out
- *           of a corner is a CSS transform.
+ *   #car    the Peugeot (carsprite.js) at the phone's real pixel density.
+ *           Its size and position come from the 3D camera (a 405 is 1.72 m
+ *           wide). It is redrawn only when its animation frame changes
+ *           (turning, bumps, brakes, dust: carmotion.js); the swing out of a
+ *           corner is a CSS transform.
  *
  * If WebGL is not available the old pseudo-3D road (road.js) draws into
  * #scene instead, as in version 1.0.
@@ -27,14 +27,8 @@ import { RoadRenderer } from './road.js';
 import { SkyRenderer } from './sky.js';
 import { WorldGL } from './world/gl.js';
 import { chaseCamera, rightOf } from './world/pose.js';
-import { DUST_MARGIN, drawPeugeot, SPRITE_HEIGHT, SPRITE_WIDTH } from './peugeot.js';
+import { CarSprite } from './carsprite.js';
 import { log } from './utils.js';
-
-// Sprite pixels that make the 405's 1.72 m. This was the bumper width
-// before the lower body was flared out arcade style (peugeot.js); it stays
-// the reference so the car keeps its size, and the flared bumper is a
-// little wider than the real car.
-const SPRITE_BODY = 92;
 
 export class Renderer {
   constructor(skyCanvas, sceneCanvas, carCanvas) {
@@ -65,6 +59,16 @@ export class Renderer {
     this.lastBraking = null;
     this.lastCarTransform = '';
     this.slowSince = 0;
+    this.car = new CarSprite();
+    this.car
+      .load()
+      .then(() => {
+        this.carScale = 0; // size the car canvas now that the frames are known
+        this.layoutKey = '';
+        this.lastBraking = null;
+        this.resize();
+      })
+      .catch((err) => log.warn('Car sprite unavailable', err));
     this.resize();
   }
 
@@ -116,7 +120,7 @@ export class Renderer {
       this.sceneCtx.imageSmoothingEnabled = false;
       // Classic road: the car is a fixed share of the screen height.
       const dpr = window.devicePixelRatio || 1;
-      this.setCarScale(Math.max(1, Math.round((cssH * dpr * RENDER.carHeight) / SPRITE_HEIGHT)), dpr);
+      if (this.car.ready) this.setCarScale(Math.max(1, Math.round((cssH * dpr * RENDER.carHeight) / this.car.carHeight)), dpr);
     }
     this.layoutKey = '';
   }
@@ -125,13 +129,18 @@ export class Renderer {
     if (carScale === this.carScale && dpr === this.carDpr) return;
     this.carScale = carScale;
     this.carDpr = dpr;
-    // Wider than the sprite by DUST_MARGIN on each side, for the dust and
-    // for the side of the car in a turn frame (peugeot.js TURN_PAD).
-    const w = SPRITE_WIDTH + 2 * DUST_MARGIN;
+    // One frame of the car sheet: room round the car for its side in a
+    // turn, its shadow and the dust.
+    const w = this.car.frameWidth;
+    const h = this.car.frameHeight;
     this.carCanvas.width = w * carScale;
-    this.carCanvas.height = SPRITE_HEIGHT * carScale;
+    this.carCanvas.height = h * carScale;
     this.carCanvas.style.width = `${(w * carScale) / dpr}px`;
-    this.carCanvas.style.height = `${(SPRITE_HEIGHT * carScale) / dpr}px`;
+    this.carCanvas.style.height = `${(h * carScale) / dpr}px`;
+    if (this.mode !== 'gl') {
+      // Classic road: the tyres, not the shadow under them, sit on the CSS bottom line.
+      this.carCanvas.style.bottom = `calc(2.5% - ${((h - this.car.groundRow) * carScale) / dpr}px)`;
+    }
     this.lastBraking = null; // force a redraw (frame key)
   }
 
@@ -139,7 +148,7 @@ export class Renderer {
    * Draws one frame.
    * @param view  { pose (world/pose.js CarPose), arrow: { x, y, icon } | null,
    *                legacy: { position, source, goalSegment } }
-   * @param car   { braking (bool), roll, tread, bounce, dust, slide (sprite px) }
+   * @param car   { braking (bool), turn, bounce, dust, slide (sprite px) }
    *              from carmotion.js
    * @param dt    seconds since the previous frame
    */
@@ -159,11 +168,11 @@ export class Renderer {
     }
 
     // The sprite is only redrawn when its frame changes (carmotion.js).
-    const frame = { turn: car.turn || 0, roll: car.roll || 0, tread: car.tread || 0, bounce: car.bounce || 0, dust: car.dust || 0 };
-    const frameKey = `${car.braking ? 1 : 0}${frame.turn}${frame.roll}${frame.tread}${frame.bounce}${frame.dust}`;
-    if (frameKey !== this.lastBraking) {
+    const frame = { turn: car.turn || 0, bounce: car.bounce || 0, dust: car.dust || 0 };
+    const frameKey = `${this.carScale}:${car.braking ? 1 : 0}${frame.turn}:${frame.bounce}${frame.dust}`;
+    if (this.car.ready && this.carScale && frameKey !== this.lastBraking) {
       this.carCtx.clearRect(0, 0, this.carCanvas.width, this.carCanvas.height);
-      drawPeugeot(this.carCtx, DUST_MARGIN * this.carScale, 0, this.carScale, 0, car.braking, frame);
+      this.car.draw(this.carCtx, 0, 0, this.carScale, car.braking, frame);
       this.lastBraking = frameKey;
     }
     // The swing out of a corner, in whole sprite pixels for the retro feel.
@@ -182,7 +191,7 @@ export class Renderer {
    */
   layoutCar(pose) {
     const key = `${this.scene.width}x${this.scene.height}:${window.innerHeight}:${this.presetName}`;
-    if (key === this.layoutKey) return;
+    if (key === this.layoutKey || !this.car.ready) return;
     const r = rightOf(pose.heading);
     const half = CAMERA.carWidthMetres / 2;
     const a = this.world.project(pose.x - r.x * half, pose.y - r.y * half, 0);
@@ -192,11 +201,16 @@ export class Renderer {
     const cssPerScene = window.innerHeight / this.scene.height;
     const dpr = window.devicePixelRatio || 1;
     const bodyCss = Math.abs(b.x - a.x) * cssPerScene;
-    const scale = Math.max(1, Math.round((bodyCss * dpr) / SPRITE_BODY));
+    let scale = Math.max(1, Math.round((bodyCss * dpr) / this.car.bodyWidth));
+    const maxHeight = this.preset.carMaxHeight;
+    if (maxHeight) {
+      const cap = Math.floor((maxHeight * window.innerHeight * dpr) / this.car.carHeight);
+      scale = Math.max(1, Math.min(scale, cap));
+    }
     this.setCarScale(scale, dpr);
     // The bottom of the tyres sits on the road where the car is.
     const groundCss = ((a.y + b.y) / 2) * cssPerScene;
-    const top = Math.round(groundCss - (SPRITE_HEIGHT * scale) / dpr);
+    const top = Math.round(groundCss - (this.car.groundRow * scale) / dpr);
     if (top !== this.carTop) {
       this.carCanvas.style.top = `${top}px`;
       this.carCanvas.style.bottom = 'auto';

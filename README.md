@@ -2,7 +2,7 @@
 
 A turn-by-turn car navigator drawn as a 16-bit, Outrun-style racer, with a white Peugeot 405 seen from behind. The world around you is real: roads with their real shape, width and number of lanes, buildings at their real places and heights, and trees where OpenStreetMap has them, all in chunky low resolution pixels. The car keeps to the right-hand lane. It is a Progressive Web App (PWA): plain HTML, JavaScript, WebGL and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
 
-Version 1.3.9. Primary platform: Chrome on Android 10+, landscape.
+Version 1.4.0. Primary platform: Chrome on Android 10+, landscape.
 
 ## Install on your phone (Android, Chrome)
 
@@ -72,8 +72,8 @@ Map data © OpenStreetMap contributors, ODbL. The attribution and a "fix the map
 * **Map data:** `js/world/worker.js` (a Web Worker, so the screen never stutters) downloads OpenStreetMap data in fixed tiles of 0.005° x 0.008° (about 550 x 500 m) from Overpass: the tiles along the route corridor (250 m each side, 2.5 km ahead) or within 650 m when you drive without a route. While navigating it also downloads the map for the next 50 km of the route in the background (at most 250 tiles, nearest first, one request every 3 seconds at most, always after the tiles the car needs right now) into the phone's cache only, so a tunnel or a stretch without coverage further on does not leave the world empty; the 50 km horizon moves on every 5 km driven. Only about 40 tiles are ever on the GPU. `js/world/osm.js` turns it into roads (class, lanes, lanes per direction, one way, width, layer), buildings (footprints with courtyards; height from `height`, else `building:levels` x 3 m, else a default by building type and footprint, which is what most Danish buildings get), areas (parks, water, woods, grass) and trees (mapped trees, plus sparse pixel trees inside woods and parks that have none mapped).
 * **3D:** `js/world/mesh.js` builds road surfaces, curbs, lane markings (centre line, dashed lane lines, edge lines on motorways), extruded buildings and tree billboards; `js/world/gl.js` draws them with WebGL at about 270 pixels tall and scales up with hard pixel edges. That is the 16-bit look and it is cheap to draw. If the frame rate drops below 28 fps for 3 seconds the resolution steps down to 0.75x, then 0.5x. The world is flat (no elevation data).
 * **Right lane:** OSRM returns the OSM node ids along the route, so each route segment is matched exactly to its OSM way and its lanes and width. The car drives in the centre of the rightmost lane in its direction (a two-lane street: 1.6 m right of the centre line; a one lane one-way street: the middle). Lane changes are eased over a second or two. Which real lane you are in cannot be known from phone GPS.
-* **Camera and car:** a chase camera follows the car (Lav, Mellem, Høj, Arkade). The car sprite is sized from the 3D projection of a 1.72 m wide 405, so it matches the world (its lower half is flared out a little wider, arcade style, so it stands planted on the road; the boot lid and tail lights are almost as wide as the bumper, like the real car), and the picture is shifted so the car stands at the bottom of the screen. The Arkade preset (camera 2.0 m up, 8 m behind, 44° lens, car at the very bottom edge) is tuned so the horizon, car size and road strip match frames measured from the arcade original.
-* **Arcade feel (1.3):** `js/carmotion.js` turns speed and the rate of turning into sprite frames: in a bend the car yaws against the camera in two steps, so you see its side (the right side in a right turn: the saloon's C-pillar, the two door windows with the black B-pillar between them, the door handles, the black rubbing strip, the tail light wrapping round, both wheels with silver rims under their arches, and in front of the raked windscreen the bonnet; the glasshouse moves towards the turn, the roof most, because it sits further forward than the rear end). In a full turn the side is 28 pixels wide, half that in a gentle one; its far end rises in perspective, the tyres most and the roof least, so the side tapers towards the front, and the rear gets a few pixels narrower, its far half most, the tyres roll (two tread frames, faster with speed), the body sinks a pixel over bumps while the tyres stay on the road, and in a bend the body leans out and the car swings a little to the outside (harder in a tight city corner than in a long motorway sweep); in a hard corner above about 16 km/h the rear tyres kick up puffs of dust. On a route the app knows where the road turns, so the car throws itself into a corner 0.4 s before it gets there and drifts round it, instead of reacting once it has turned. Roads and curbs carry their distance along the road to the GPU, so the asphalt gets alternating light and dark bands and the curbs alternate colours (red and white by day and at sunset) every 3 m. Both are fixed to the road, so they rush towards you like in the arcade racers, and fade out in the distance where they would only flicker. The HUD floats over the scene without boxes (black outlined text) with a segment speed bar, and the sky has pixel clouds and a band of distant hills at fixed compass directions.
+* **Camera and car:** a chase camera follows the car (Lav, Mellem, Høj, Arkade). The car is a sheet of 36 pixel art frames of the 405, one every 10 degrees round it, rendered from a 3D model (see "The car" below), so it looks the same from every angle. It is sized from the 3D projection of a 1.72 m wide 405, so it matches the world, scaled by whole pixels so it stays crisp, and the picture is shifted so the car stands at the bottom of the screen. The frames are rendered from about 30° above, which matches the Lav and Mellem cameras; with Arkade (camera 2.0 m up, 8 m behind, 44° lens, car at the very bottom edge) you look at the car from higher than at the road. Arkade is tuned so the horizon, car size and road strip match frames measured from the arcade original; because the rendered 405 is taller for its width than an arcade sports car, the car there is capped at 22 % of the screen height (`carMaxHeight`), a little smaller than its lane.
+* **Arcade feel (1.3, 1.4):** `js/carmotion.js` turns speed and the rate of turning into sprite frames: in a bend the car yaws against the camera, up to three frames (30°), so you see its side (the right side in a right turn), the body sinks a pixel over bumps while its shadow stays on the road, the car swings a little to the outside of the bend (harder in a tight city corner than in a long motorway sweep), the tail lights light up and glow on the paint round them when you slow down hard, and in a hard corner above about 16 km/h the rear tyres kick up puffs of dust. On a route the app knows where the road turns, so the car throws itself into a corner 0.4 s before it gets there and drifts round it, instead of reacting once it has turned. Roads and curbs carry their distance along the road to the GPU, so the asphalt gets alternating light and dark bands and the curbs alternate colours (red and white by day and at sunset) every 3 m. Both are fixed to the road, so they rush towards you like in the arcade racers, and fade out in the distance where they would only flicker. The HUD floats over the scene without boxes (black outlined text) with a segment speed bar, and the sky has pixel clouds and a band of distant hills at fixed compass directions.
 * **Realtime sky:** `js/sun.js` computes the sun's elevation and compass direction from the clock and your position (NOAA formulas, accurate to a fraction of a degree) and blends the palettes; `js/sky.js` draws the sky and sun on a canvas behind the 3D world.
 * Without WebGL the app falls back to the classic pseudo-3D road (`js/road.js`).
 * `js/routing.js` snaps each GPS fix to the route (searching near the last position first, so roads that pass close to themselves do not cause jumps) and predicts movement between fixes, so the road moves smoothly at 30 or 60 fps from 1 Hz GPS. The car on screen never jumps or reverses because of GPS noise: a gap to the GPS position is closed by driving a little faster or slower, noise within a few metres is ignored (8 m when standing still, so the car does not creep at a red light), and only a gap of more than 80 m (a reroute) is jumped. Free driving without a route works the same way: the car drives along the trail the GPS position leaves on the map's roads, a steady 3 m plus half a second behind it, because between fixes that position is only a guess straight on; when the next fix shows the road turned earlier, the guessed points past the corner are dropped and the car eases onto the new road instead of driving back. In a tunnel it keeps rolling for 10 seconds, then slows to a stop.
@@ -100,8 +100,8 @@ js/world/pose.js     car position, lane offset, chase camera, road snapping
 js/vendor/earcut.js  polygon triangulation (ISC licence, by Mapbox)
 js/road.js           classic pseudo-3D road (fallback without WebGL)
 js/sprites.js        pixel icons (arrows, gear) and roadside objects as text
-js/peugeot.js        the car sprite as text (edit it pixel by pixel) and its frames
-js/carmotion.js      rolling tyres, bumps, leaning in corners
+js/carsprite.js      the car: draws a frame of the car sheet, brake lights, dust
+js/carmotion.js      bumps, turn frames and sliding in corners
 js/hud.js            turn instruction, ETA, speedometer and speed bar, badges
 js/screens.js        splash, permission, search, confirm map, settings, dialogs
 js/gps.js            real GPS wrapper and the demo GPS
@@ -110,14 +110,20 @@ js/routing.js        route fetching, preparation, snapping, smoothing
 js/instructions.js   OSRM manoeuvres to Danish text and icons
 js/wakelock.js       keeps the screen on while driving
 js/utils.js          geo maths, formatting, storage, fetch with timeout
-assets/              icons, font (Press Start 2P, SIL OFL), demo route and its map data
+assets/              icons, font (Press Start 2P, SIL OFL), the car sheet, demo route and its map data
 tests/               unit tests (node:test) and browser tests (Playwright)
-tools/               dev scripts: make icons, convert a demo route, build the demo map
+tools/               dev scripts: pack the car sheet, make icons, convert a demo route, build the demo map
 ```
 
-### Editing the car
+### The car
 
-`js/peugeot.js` contains the car as 74 text rows of 104 characters, one character per pixel, with a colour legend at the top. Change characters and reload. The animation frames are made from these rows (`frameRows`): tyre rows swapped, the body moved down a pixel, or the glasshouse and boot lid moved sideways, so keep the tyres from row 63 down and the body lines at rows 21 (boot lid) and 43 (bumper). The turn frames (`carRows`, `turnRows`) add the car's side next to the rear: where its pillars, shut lines and wheels sit is the `SIDE` table (measured on the full-turn side, 28 pixels), what it looks like row by row is in `flankPixel` and `wheelPixel`, and the door mirrors are expected in rows 17 to 22. Seen at an angle the rear is squeezed a little by dropping the columns in `SQUEEZE`: pick columns inside long runs of equal pixels, so no letter, lamp rib or plate digit changes size (the unit tests check this). To regenerate the app icons from the sprite afterwards: `python3 tools/make-icons.py` (needs Pillow).
+The car is `assets/car/peugeot405.png`: 36 frames of 192 × 108 pixels in a 6 × 6 grid, one every 10 degrees (frame 0 is the rear facing the camera, frame 9 the car pointing right), with its shadow in `peugeot405-shadow.png` (50 % black, drawn under the car so it stays on the road when the body bumps) and what the app needs to know about the frames in `peugeot405.json`: where the tyres meet the road, how wide the body is, where the tail lights and rear tyres are in each frame. The brake light frames are made in the browser by lighting up the reds of the sheet.
+
+The frames are rendered from the 3D model "Peugeot 405 GLX 1987" by Mpgs.studio3DModels on Sketchfab, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), repainted white with a blank number plate and drawn as pixel art. The licence asks for this credit; it is also at the bottom of the settings screen and in the JSON.
+
+To use a new render: put `car_000.png` to `car_350.png` and `shadow_000.png` to `shadow_350.png` (all the same size, any size, transparent background, the car centred, the same camera for every frame; render it from about 20° above, the angle the default Mellem camera sees the car from (Lav about 17°, Høj 32°, Arkade 9°)) in a folder and run `python3 tools/pack-car-sheet.py <folder>` (needs Pillow). It packs both sheets losslessly as indexed PNGs and measures the JSON; bump the version in `sw.js` so phones fetch the new car. The unit tests check the sheet against the JSON.
+
+The app icons still use the older hand-drawn car, kept as text rows in `tools/icon-car.js`. To regenerate them: `python3 tools/make-icons.py`.
 
 ## Development
 
@@ -162,7 +168,7 @@ The browser tests need Playwright with Chromium installed globally (it is not a 
 6. **Bundled pixel font with Æ Ø Å** (Press Start 2P, SIL Open Font License).
 7. **Full set of manoeuvre icons** including roundabout exit numbers, in Danish.
 8. **Automatic rerouting** when off the route.
-9. **The sprite follows the real car** in the photos (no spoiler, ribbed panel, Danish plate).
+9. **The car is a real 405** rendered from a 3D model in 36 angles (since 1.4), white, with a blank plate.
 10. **Service worker caches only the app**; API calls are handled by the app. Relative `start_url` so it works on GitHub Pages.
 11. **Confirm screen draws the route as a neon vector map** instead of map tiles (no tile usage policy, fits the style).
 12. **No kiosk mode**: it runs as a normal app on your everyday phone. GPS is stopped when the app is hidden and no trip is running.
@@ -201,13 +207,19 @@ Verified here = by the automated tests in a headless Chromium. On device = needs
 
 ### Test drive checklist (on your phone)
 
+New in 1.4:
+
+* Does the new car look right from behind and in turns? It now turns up to 30° in three steps of 10°, with its real side, both wheels and its shadow.
+* Brake hard: do the tail lights light up and glow?
+* With Settings → Kamera → Arkade, does the car look too much from above? (The frames are rendered for the Lav and Mellem cameras.)
+
 New in 1.3:
 
-* Does it feel faster? Watch the curbs and asphalt bands, the rolling tyres and the car leaning in roundabouts and corners.
+* Does it feel faster? Watch the curbs and asphalt bands, and the car swinging out in roundabouts and corners.
 * Settings → Kamera → Arkade: two thirds sky, the car at the bottom edge. Can you still see where the road goes in a city turn?
 * Settings → Kantsten → Normal: grey curbs instead of red and white.
 * Is the HUD text readable without the dark boxes, also against a bright sky in the sun?
-* In a turn, do you see the side of the car on the side you turn to? In a sharp turn (1.3.9), does the side with both wheels look like the car seen at an angle, and does it switch back cleanly when the road straightens? Does the car glide smoothly without jerking back and forth, also on real GPS?
+* In a turn, do you see the side of the car on the side you turn to? Does it switch back cleanly when the road straightens? Does the car glide smoothly without jerking back and forth, also on real GPS?
 * Without a route (1.3.5): does the car turn where the road turns, instead of running on past the corner first?
 * On a route (1.3.5): does the car throw itself into the corner just before it and drift round it, without looking too early?
 * Route download (1.3.8): start a longer trip, then turn on flight mode after a minute or two. Does the world keep its buildings and roads further along the route?

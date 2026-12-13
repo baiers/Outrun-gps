@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.3.9';
+export const APP_VERSION = '1.4.0';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -189,7 +189,10 @@ export const CAMERA = {
     // (The car's on-screen size follows back and fov; with the car's size
     // fixed, the horizon height depends only on the camera height.)
     // carY: where the tyres touch the road (overrides carScreenY).
-    arcade: { height: 2.0, back: 8, ahead: 60, fov: 44, carY: -0.96 },
+    // carMaxHeight: the most of the screen height the car may take; the
+    // rendered 405, seen from above, is taller for its width than the
+    // arcade cars, so here it is drawn a little smaller than its lane.
+    arcade: { height: 2.0, back: 8, ahead: 60, fov: 44, carY: -0.96, carMaxHeight: 0.22 },
   },
   near: 0.8,
   far: 900,
@@ -238,9 +241,10 @@ export const CAR_MOTION = {
   leanRate: 5,          // how quickly the lean follows (per second)
   yawSmoothing: 0.18,   // seconds of smoothing on the turn rate
   maxYawRate: 3,        // rad/s; anything faster is a jump, not a corner
-  slidePixels: 5,       // how far the car swings out at full lean
-  treadPerMetre: 1.1,   // tyre frame swaps per metre driven
-  treadMaxRate: 14,     // at most this many swaps per second
+  slidePixels: 4,       // how far the car swings out at full lean
+  // Frames of the car sheet (10 degrees each) the car turns at full lean:
+  // a city corner shows it 30 degrees from behind, a long motorway bend 10.
+  turnSteps: 3,
   bumpEvery: 2.6,       // metres per road cell that may hold a bump
   bumpSpeed: 30,        // m/s at which bumpMax is reached
   bumpMax: 0.45,        // share of cells with a bump at speed

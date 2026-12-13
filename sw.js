@@ -16,7 +16,7 @@
  * (or right away when no trip is running).
  */
 
-const VERSION = '1.3.9';
+const VERSION = '1.4.0';
 const CACHE = `outrun-v${VERSION}`;
 
 // Every file the app needs, relative to this file.
@@ -31,7 +31,7 @@ const APP_FILES = [
   'js/gps.js',
   'js/hud.js',
   'js/instructions.js',
-  'js/peugeot.js',
+  'js/carsprite.js',
   'js/renderer.js',
   'js/road.js',
   'js/routing.js',
@@ -52,6 +52,9 @@ const APP_FILES = [
   'js/world/tiles.js',
   'js/world/worker.js',
   'js/world/world.js',
+  'assets/car/peugeot405.json',
+  'assets/car/peugeot405.png',
+  'assets/car/peugeot405-shadow.png',
   'assets/demo-route.json',
   'assets/demo-world.json',
   'assets/fonts/PressStart2P-Regular.ttf',

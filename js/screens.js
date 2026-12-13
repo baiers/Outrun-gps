@@ -309,6 +309,7 @@ export class Screens {
       'Ruteberegning: FOSSGIS OSRM. Adressesøgning: Photon af Komoot.',
       '3D-verden: OpenStreetMap-data via Overpass API. Bygningshøjder er ofte anslået.',
       'Skrifttype: Press Start 2P af CodeMan38 (SIL Open Font License).',
+      'Bilen: 3D-modellen "Peugeot 405 GLX 1987" af Mpgs.studio3DModels (Sketchfab), CC BY 4.0. Malet hvid, nummerpladen tom, tegnet som pixel art i 36 vinkler.',
       'Ingen sporing, ingen cookies. Alt gemmes kun på din telefon.',
     ];
     for (const text of lines) {
@@ -323,7 +324,10 @@ export class Screens {
     const a2 = Object.assign(document.createElement('a'), {
       href: 'https://www.openstreetmap.org/fixthemap', target: '_blank', rel: 'noopener', textContent: 'Ret kortet',
     });
-    links.append(a1, ' · ', a2);
+    const a3 = Object.assign(document.createElement('a'), {
+      href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener', textContent: 'CC BY 4.0',
+    });
+    links.append(a1, ' · ', a2, ' · ', a3);
     about.append(links);
   }
 

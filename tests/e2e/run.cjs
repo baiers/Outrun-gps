@@ -282,11 +282,15 @@ const scenarios = {
       await sleep(800);
       const frame = await page.evaluate(() => {
         const r = window.__outrun.renderer;
-        const car = document.getElementById('car').getBoundingClientRect();
+        // The car canvas holds a whole sheet frame, with room round the car
+        // for its shadow and dust: measure the roof and the tyres.
+        const box = document.getElementById('car').getBoundingClientRect();
+        const { frameHeight, groundRow, carHeight } = r.car;
+        const row = (y) => (box.top + (y / frameHeight) * box.height) / innerHeight;
         return {
           horizon: r.world.horizonY() / r.scene.height,
-          carTop: car.top / innerHeight,
-          carBottom: car.bottom / innerHeight,
+          carTop: row(groundRow - carHeight),
+          carBottom: row(groundRow),
           curbs: r.world.curbStyle,
         };
       });

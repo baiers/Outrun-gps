@@ -3,12 +3,11 @@
  * ------------
  * Makes the car sprite feel alive, the way arcade racers do it:
  *
- *   tread   the tyres roll: two tread frames swap faster the faster you go
- *   bounce  the body sinks a pixel on its springs over bumps in the road
- *           (the tyres stay on the ground)
- *   turn    in a corner the car yaws against the camera, so you see a
- *           strip of its side (the right side in a right turn), 0 to 2
- *   roll    and the body leans out of the bend, 0 to 2 pixels
+ *   bounce  the body dips a pixel over bumps in the road (its shadow
+ *           stays on the ground)
+ *   turn    in a corner the car yaws against the camera, so you see its
+ *           side (the right side in a right turn): 0 to turnSteps frames
+ *           of the car sheet, 10 degrees each
  *   slide   and the whole car swings a little towards the outside
  *   dust    and in a hard corner the rear tyres kick up puffs of dust
  *
@@ -19,7 +18,7 @@
  * (world/pose.js cornerForce): the car then throws itself into the corner
  * a moment early and drifts round it, instead of reacting once it turns.
  *
- * Pure logic, no drawing: peugeot.js draws the frame, renderer.js places it.
+ * Pure logic, no drawing: carsprite.js draws the frame, renderer.js places it.
  */
 
 import { CAR_MOTION } from './config.js';
@@ -36,8 +35,7 @@ export class CarMotion {
     this.prevHeading = null;
     this.yawRate = 0; // rad/s, positive = turning right
     this.lean = 0; // -1..1, positive = pushed to the left (a right turn)
-    this.level = 0; // -2..2, how far the car turns and leans, as a frame
-    this.tread = 0;
+    this.level = 0; // -turnSteps..turnSteps, how far the car turns, as a frame
     this.travel = 0;
     this.slide = 0;
     this.dustTime = 0;
@@ -49,9 +47,8 @@ export class CarMotion {
    * @param heading  degrees (0 = north, clockwise) or null when unknown
    * @param ahead    sideways force (m/s^2, + = right) of the corner just
    *                 ahead on the route, or null without a route
-   * @returns { turn (-2..2, + = turning right, the right flank shows),
-   *            roll (-2..2, + = roof to the right), tread (0/1),
-   *            bounce (0/1), slide (sprite pixels, + = right),
+   * @returns { turn (-turnSteps..turnSteps, + = turning right, the right
+   *            side shows), bounce (0/1), slide (sprite pixels, + = right),
    *            dust (0 = none, 1..3 = puff animation frame) }
    */
   step(dt, speed, heading, ahead = null) {
@@ -72,10 +69,8 @@ export class CarMotion {
     const target = clamp(lateral / CAR_MOTION.lateralFull, -1, 1);
     this.lean = approach(this.lean, target, CAR_MOTION.leanRate, dt);
     this.slide = -this.lean * CAR_MOTION.slidePixels;
-    this.level = stepLevel(this.level, this.lean * 2, CAR_MOTION.levelHysteresis);
-
-    // Tyres: half a tread cycle per frame swap, capped so it never strobes.
-    this.tread += dt * Math.min(v * CAR_MOTION.treadPerMetre, CAR_MOTION.treadMaxRate);
+    const steps = CAR_MOTION.turnSteps;
+    this.level = stepLevel(this.level, this.lean * steps, CAR_MOTION.levelHysteresis, steps);
 
     // Bumps: the road is cut into short cells; some of them have a bump,
     // more of them the faster you drive.
@@ -92,10 +87,8 @@ export class CarMotion {
     return {
       dust,
       turn: this.level,
-      roll: -this.level || 0, // || 0: no minus zero
-      tread: Math.floor(this.tread) % 2,
       bounce,
-      slide: Math.round(this.slide) || 0,
+      slide: Math.round(this.slide) || 0, // || 0: no minus zero
     };
   }
 }
@@ -105,9 +98,9 @@ export class CarMotion {
  * clearly past the halfway mark (by `hysteresis`), so a lean that hovers
  * at a boundary does not flick between two frames.
  */
-export function stepLevel(level, value, hysteresis) {
+export function stepLevel(level, value, hysteresis, max = 2) {
   if (Math.abs(value - level) > 0.5 + hysteresis) level = Math.round(value);
-  return Math.max(-2, Math.min(2, level)) || 0;
+  return Math.max(-max, Math.min(max, level)) || 0;
 }
 
 /** A repeatable pseudo random number in [0, 1) for a bump cell. */

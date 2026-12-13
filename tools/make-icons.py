@@ -1,4 +1,4 @@
-"""Dev tool: draws the app icons from the car sprite in js/peugeot.js.
+"""Dev tool: draws the app icons from the car sprite in tools/icon-car.js.
 
 Run from the project root:  python3 tools/make-icons.py
 Writes assets/icon-192.png, assets/icon-512.png, assets/icon-maskable-512.png
@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = (ROOT / 'js' / 'peugeot.js').read_text(encoding='utf-8')
+SRC = (ROOT / 'tools' / 'icon-car.js').read_text(encoding='utf-8')
 
 # Read the sprite rows and palette straight from the JavaScript file.
 rows_block = SRC[SRC.index('export const PEUGEOT_ROWS = ['):]
