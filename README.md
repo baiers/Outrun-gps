@@ -2,7 +2,7 @@
 
 A turn-by-turn car navigator drawn as a 16-bit, Outrun-style racer, with a white Peugeot 405 seen from behind. The world around you is real: roads with their real shape, width and number of lanes, buildings at their real places and heights, and trees where OpenStreetMap has them, all in chunky low resolution pixels. The car keeps to the right-hand lane. It is a Progressive Web App (PWA): plain HTML, JavaScript, WebGL and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
 
-Version 1.4.1. Primary platform: Chrome on Android 10+, landscape.
+Version 1.4.2. Primary platform: Chrome on Android 10+, landscape.
 
 ## Install on your phone (Android, Chrome)
 
@@ -119,7 +119,7 @@ tools/               dev scripts: pack the car sheet, make icons, convert a demo
 
 The car is `assets/car/peugeot405.png`: 42 frames of 192 × 88 pixels, 6 to a row, ordered by angle: every 5 degrees up to 30 degrees either side of straight behind (0 is the rear facing the camera, 90 the car pointing right), every 10 degrees beyond, with its shadow in `peugeot405-shadow.png` (50 % black, drawn under the car so it stays on the road when the body bumps) and what the app needs to know about the frames in `peugeot405.json`: where the tyres meet the road, how wide the body is, where the tail lights and rear tyres are in each frame. The brake light frames are made in the browser by lighting up the reds of the sheet.
 
-The frames are rendered from the 3D model "Peugeot 405 GLX 1987" by Mpgs.studio3DModels on Sketchfab, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), repainted white with a blank number plate and drawn as pixel art. The licence asks for this credit; it is also at the bottom of the settings screen and in the JSON.
+The frames are rendered from the 3D model ["Peugeot 405 GLX 1987"](https://skfb.ly/oIq8R) by Mpgs.studio3DModels on Sketchfab, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), repainted white with a blank number plate and drawn as pixel art. The licence asks for this credit; it is also at the bottom of the settings screen and in the JSON.
 
 To use a new render: put `car_AAA.png` and `shadow_AAA.png` for each angle AAA (000 to 355) in a folder (all the same size, any size, transparent background, the car centred, the same camera for every frame, and a frame for every `turnStepDeg` step the car can turn to: 000, 005 to 030 and 330 to 355 today) and run `python3 tools/pack-car-sheet.py <folder>` (needs Pillow). It packs both sheets losslessly as indexed PNGs and measures the JSON; bump the version in `sw.js` so phones fetch the new car. The unit tests check the sheet against the JSON.
 

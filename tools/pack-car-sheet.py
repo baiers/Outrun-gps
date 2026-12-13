@@ -36,6 +36,7 @@ CREDIT = {
     'model': 'Peugeot 405 GLX 1987',
     'author': 'Mpgs.studio3DModels',
     'source': 'Sketchfab',
+    'source_url': 'https://skfb.ly/oIq8R',
     'license': 'CC BY 4.0',
     'license_url': 'https://creativecommons.org/licenses/by/4.0/',
     'changes': 'repainted white, number plate left blank, rendered as pixel art frames',

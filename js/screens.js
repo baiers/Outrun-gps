@@ -325,9 +325,12 @@ export class Screens {
       href: 'https://www.openstreetmap.org/fixthemap', target: '_blank', rel: 'noopener', textContent: 'Ret kortet',
     });
     const a3 = Object.assign(document.createElement('a'), {
+      href: 'https://skfb.ly/oIq8R', target: '_blank', rel: 'noopener', textContent: 'Bilens 3D-model',
+    });
+    const a4 = Object.assign(document.createElement('a'), {
       href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener', textContent: 'CC BY 4.0',
     });
-    links.append(a1, ' · ', a2, ' · ', a3);
+    links.append(a1, ' · ', a2, ' · ', a3, ' · ', a4);
     about.append(links);
   }
 

@@ -189,6 +189,7 @@ test('the car sheet: frames round the car, laid out as the JSON says', () => {
   assert.ok(meta.groundRow > meta.carHeight && meta.groundRow <= meta.frameHeight, 'the car stands inside the frame');
   assert.ok(meta.bodyWidth > 40 && meta.bodyWidth < meta.frameWidth / 2, `body ${meta.bodyWidth}`);
   assert.match(meta.credit.license, /CC BY/, 'the model is credited');
+  assert.match(meta.credit.source_url, /^https:\/\//, 'with a link to it');
   // Every turn level has its own frame at exactly its angle, and shows
   // both tail lights and both rear tyres (for the brake glow and the dust).
   for (let turn = -CAR_MOTION.turnSteps; turn <= CAR_MOTION.turnSteps; turn++) {
