@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.3.7';
+export const APP_VERSION = '1.3.8';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -132,6 +132,16 @@ export const WORLD = {
   behindMetres: 400,
   // Without a route: tiles within this radius of the car (metres).
   freeRadiusMetres: 650,
+  // While navigating, the map for this far ahead along the route is
+  // downloaded to the phone in the background (also on mobile data), so a
+  // tunnel or a stretch without coverage does not leave the world empty.
+  // At most prefetchMaxTiles tiles, a request every prefetchIntervalMs at
+  // most (the map server is a free service), and the horizon moves on
+  // every prefetchStepMetres driven.
+  prefetchMetres: 50000,
+  prefetchMaxTiles: 250,
+  prefetchIntervalMs: 3000,
+  prefetchStepMetres: 5000,
   // At most this many tiles are kept on the GPU; the farthest go first.
   maxTiles: 40,
   // Tiles asked for in one Overpass request.

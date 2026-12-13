@@ -409,7 +409,10 @@ function startNavigation(prepared, destination, { resumed = false } = {}) {
   };
   app.pending = null;
   app.smoother.reset(0);
-  if (world) world.setRoute(prepared);
+  if (world) {
+    world.setRoute(prepared);
+    world.setPrefetch(true); // the map for the road ahead, in the background
+  }
   if (settings.demo) demoGps.setPath(prepared, 0, false);
   else if (app.fix) navOnFix(app.fix, performance.now());
   if (!store.saveActiveRoute(prepared.route, destination)) log.warn('could not save active route');
@@ -421,6 +424,7 @@ function stopNavigation({ keepRoute = false } = {}) {
   app.nav = null;
   app.smoother.detach();
   store.clearActiveRoute();
+  if (world) world.setPrefetch(false);
   // After arriving the route stays visible (finish line) until HOME.
   if (world && !keepRoute) world.setRoute(null);
 }

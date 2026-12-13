@@ -8,6 +8,10 @@
  * car without a route. Missing tiles are asked from the worker (nearest
  * first); tiles that fell behind are dropped from the GPU.
  *
+ * While navigating it also has the worker download the map for the next
+ * WORLD.prefetchMetres of the route to the phone in the background
+ * (prefetch), so it is there even without coverage further on.
+ *
  * It also owns the route in world coordinates (route.js), learns the real
  * road widths along the route from the tiles that arrive (so the car can
  * drive in the right lane), and keeps a small index of roads for snapping
@@ -37,6 +41,12 @@ export class WorldManager {
     this.state = 'ok'; // worker status: ok | loading | error | offline
     this.waiting = 0;
     this.lastUpdate = 0;
+    // Background download of the route ahead (see setPrefetch).
+    this.prefetchOn = false;
+    this.prefetchRoute = null;
+    this.prefetchFrom = 0;
+    this.prefetchLeft = 0;
+    this.prefetchTotal = 0;
     this.worker = null;
     try {
       this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -100,6 +110,28 @@ export class WorldManager {
     this.lastUpdate = 0;
   }
 
+  /**
+   * Turns the background download of the route ahead on (while navigating)
+   * or off. The worker keeps what it has stored; off only stops the queue.
+   */
+  setPrefetch(on) {
+    this.prefetchOn = !!on;
+    this.prefetchRoute = null;
+    if (!on) this.post({ type: 'prefetch', keys: [] });
+  }
+
+  /** Queues the tiles along the next WORLD.prefetchMetres of the route. */
+  updatePrefetch(along) {
+    const moved = along - this.prefetchFrom;
+    if (this.prefetchRoute === this.prepared && moved >= 0 && moved < WORLD.prefetchStepMetres) return;
+    this.prefetchRoute = this.prepared;
+    this.prefetchFrom = along;
+    const keys = tilesAlongRoute(this.prepared, along, along + WORLD.prefetchMetres)
+      .slice(0, WORLD.prefetchMaxTiles)
+      .map((t) => t.key);
+    this.post({ type: 'prefetch', keys });
+  }
+
   buildRoute() {
     if (!this.path) return;
     this.gl.setRoute(buildRouteMesh(this.path));
@@ -121,6 +153,7 @@ export class WorldManager {
     let keep;
     if (this.prepared && Number.isFinite(focus.along)) {
       const a = focus.along;
+      if (this.prefetchOn) this.updatePrefetch(a);
       keep = tilesAlongRoute(this.prepared, a - WORLD.behindMetres - 300, a + WORLD.aheadMetres + 800);
       // Download order: the tile under the car first, then the ones ahead;
       // tiles behind count three times their distance.
@@ -186,6 +219,9 @@ export class WorldManager {
     } else if (m.type === 'status') {
       this.state = m.state;
       this.waiting = m.waiting;
+    } else if (m.type === 'prefetch') {
+      this.prefetchLeft = m.left;
+      this.prefetchTotal = m.total;
     }
   }
 

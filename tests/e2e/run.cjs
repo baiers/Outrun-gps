@@ -214,6 +214,29 @@ const scenarios = {
       const matched = await page.evaluate(() => window.__outrun.world.path.matched);
       assert(matched > 0, `route matched to OSM ways (${matched})`);
 
+      // The map for the road ahead downloads in the background while the
+      // car has hardly moved: tiles far beyond the 2.5 km window.
+      const pre = await page.evaluate(() => ({ total: window.__outrun.world.prefetchTotal, left: window.__outrun.world.prefetchLeft }));
+      assert(pre.total > 20, `route ahead queued for download (${pre.total} tiles)`);
+      await page.waitForFunction((left) => window.__outrun.world.prefetchLeft <= left - 8, pre.left, { timeout: 20000 });
+      const far = await page.evaluate(async () => {
+        const o = window.__outrun;
+        const p = o.world.prepared;
+        const { tilesAlongRoute } = await import('./js/world/tiles.js');
+        const keys = tilesAlongRoute(p, 0, 50000).map((x) => x.key);
+        const db = await new Promise((res) => {
+          const r = indexedDB.open('outrun-world', 1);
+          r.onsuccess = () => res(r.result);
+        });
+        const have = await Promise.all(keys.map((k) => new Promise((res) => {
+          const g = db.transaction('tiles').objectStore('tiles').get(k);
+          g.onsuccess = () => res(!!g.result);
+          g.onerror = () => res(false);
+        })));
+        return { along: o.app.smoother.position, beyond: keys.filter((k, i) => have[i] && tilesAlongRoute(p, 3500, 50000).some((x) => x.key === k)).length };
+      });
+      assert(far.beyond > 0, `tiles beyond the near window stored on the phone (${far.beyond}) at ${Math.round(far.along)} m`);
+
       // Jump 9 km ahead, outside the seeded area: tiles stream from Overpass.
       const callsBefore = t.calls.overpass;
       await page.evaluate(() => {

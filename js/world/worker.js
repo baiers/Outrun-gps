@@ -13,12 +13,20 @@
  * Then it builds the meshes (mesh.js) and sends them to the page with zero
  * copying (transferable buffers).
  *
+ * When nothing wanted needs the network, it works through the prefetch
+ * list (the route ahead, nearest first): tiles not on the phone yet are
+ * downloaded into the cache only, no meshes, at most one request every
+ * WORLD.prefetchIntervalMs. A wanted tile always goes first.
+ *
  * Messages in:  { type: 'origin', lat, lon }
  *               { type: 'want', keys: [...], online }
+ *               { type: 'prefetch', keys: [...] }
  *               { type: 'seed', url }
  *               { type: 'clear' }
  * Messages out: { type: 'tile', mesh }
  *               { type: 'status', state: 'ok' | 'loading' | 'error' | 'offline', waiting }
+ *               { type: 'prefetch', left, total }  tiles of the route ahead
+ *                                                   not on the phone yet
  */
 
 import { WORLD } from '../config.js';
@@ -39,6 +47,12 @@ let failures = 0;
 let nextNetworkAt = 0;
 let endpoint = 0;
 let pumpTimer = 0;
+// Prefetch: keys of the route ahead to get onto the phone, nearest first.
+let prefetch = [];
+let prefetchTotal = 0;
+let prefetching = false; // looking through the list right now
+let nextPrefetchAt = 0;
+const stored = new Set(); // keys known to be fresh in the phone's cache
 
 self.onmessage = (e) => {
   const m = e.data;
@@ -51,10 +65,16 @@ self.onmessage = (e) => {
     // A key that is wanted again must be delivered again (the page dropped it).
     for (const k of [...delivered]) if (!wanted.includes(k)) delivered.delete(k);
     pump();
+  } else if (m.type === 'prefetch') {
+    prefetch = m.keys.slice();
+    prefetchTotal = prefetch.length;
+    reportPrefetch();
+    pump();
   } else if (m.type === 'seed') {
     loadSeed(m.url);
   } else if (m.type === 'clear') {
     memory.clear();
+    stored.clear();
     clearDb();
   } else if (m.type === 'reset') {
     delivered.clear();
@@ -111,7 +131,8 @@ async function pump() {
     const rec = await dbGet(key);
     busy.delete(key);
     if (!wanted.includes(key)) continue;
-    if (rec && rec.v === WORLD.dataVersion && Date.now() - rec.ts < WORLD.cacheDays * 864e5) {
+    if (fresh(rec)) {
+      stored.add(key);
       remember(key, rec.data);
       deliver(key, rec.data);
     } else {
@@ -120,6 +141,7 @@ async function pump() {
   }
   if (!missing.length) {
     status(downloading ? 'loading' : 'ok', 0);
+    prefetchStep();
     return;
   }
   if (!online) {
@@ -138,12 +160,63 @@ async function pump() {
   download(missing.slice(0, WORLD.batchTiles));
 }
 
-async function download(batch) {
+/** A cached record that is recent enough and in the current format. */
+function fresh(rec) {
+  return !!rec && rec.v === WORLD.dataVersion && Date.now() - rec.ts < WORLD.cacheDays * 864e5;
+}
+
+/**
+ * Nothing wanted needs the network: download the next tiles of the route
+ * ahead into the phone's cache.
+ */
+async function prefetchStep() {
+  if (!online || downloading || prefetching || !prefetch.length) return;
+  const wait = Math.max(nextNetworkAt, nextPrefetchAt) - Date.now();
+  if (wait > 0) {
+    pumpTimer = setTimeout(pump, wait);
+    return;
+  }
+  prefetching = true;
+  const batch = [];
+  try {
+    while (prefetch.length && batch.length < WORLD.batchTiles) {
+      const key = prefetch.shift();
+      if (seeds.has(key) || stored.has(key)) continue;
+      if (fresh(await dbGet(key))) {
+        stored.add(key);
+        continue;
+      }
+      batch.push({ key, stale: null });
+    }
+  } finally {
+    prefetching = false;
+  }
+  reportPrefetch();
+  if (!batch.length) {
+    if (prefetch.length) pump();
+    return;
+  }
+  if (downloading) {
+    // A wanted tile got in first: these wait for the next turn.
+    prefetch.unshift(...batch.map((b) => b.key));
+    return;
+  }
+  download(batch, true);
+}
+
+function reportPrefetch(inFlight = 0) {
+  const left = prefetch.filter((k) => !stored.has(k) && !seeds.has(k)).length + inFlight;
+  self.postMessage({ type: 'prefetch', left, total: prefetchTotal });
+}
+
+/** Downloads a batch of tiles; `ahead` = for the prefetch, not wanted now. */
+async function download(batch, ahead = false) {
   downloading = true;
   const keys = batch.map((b) => b.key);
   keys.forEach((k) => busy.add(k));
   // Keep reporting an error during retries, until a download works again.
-  status(failures > 0 ? 'error' : 'loading', keys.length);
+  if (ahead) reportPrefetch(keys.length);
+  else status(failures > 0 ? 'error' : 'loading', keys.length);
   try {
     const bounds = keys.map((k) => {
       const { ty, tx } = parseKey(k);
@@ -155,12 +228,16 @@ async function download(batch) {
     const tiles = keys.map((key) => ({ key, ...parseKey(key) }));
     const parsed = parseOsm(json.elements || [], tiles);
     for (const [key, data] of parsed) {
-      remember(key, data);
+      // Prefetched tiles go to the phone only, not into memory: that is
+      // for the tiles around the car.
+      if (!ahead || wanted.includes(key)) remember(key, data);
       dbPut({ key, v: WORLD.dataVersion, ts: Date.now(), data });
+      stored.add(key);
       if (wanted.includes(key)) deliver(key, data);
     }
     failures = 0;
     nextNetworkAt = Date.now() + WORLD.minIntervalMs;
+    if (ahead) nextPrefetchAt = Date.now() + WORLD.prefetchIntervalMs;
   } catch (err) {
     failures++;
     endpoint++; // try the next server next time
@@ -168,10 +245,12 @@ async function download(batch) {
     nextNetworkAt = Date.now() + delays[Math.min(failures - 1, delays.length - 1)];
     // Fall back to old cached copies while the server is unavailable.
     for (const b of batch) if (b.stale && wanted.includes(b.key)) deliver(b.key, b.stale);
-    status('error', keys.length);
+    if (ahead) prefetch.unshift(...keys.filter((k) => !prefetch.includes(k))); // try again later
+    else status('error', keys.length);
   } finally {
     keys.forEach((k) => busy.delete(k));
     downloading = false;
+    if (ahead) reportPrefetch();
     pumpTimer = setTimeout(pump, Math.max(0, nextNetworkAt - Date.now()));
   }
 }
