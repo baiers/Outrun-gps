@@ -208,8 +208,9 @@ export function frameRows({ roll = 0, tread = 0, bounce = 0, turn = 0 } = {}, ro
 
 // Room on each side of a turn frame for the flank (sprite pixels).
 export const TURN_PAD = 10;
-// Flank width per turn level.
-const FLANK_STEP = 5;
+// Flank width per turn level: room for the whole side, from the tail
+// light to the bonnet and the front wheel.
+const FLANK_STEP = 7;
 // The flank's far end rises one pixel every this many pixels.
 const FLANK_RISE_EVERY = 4;
 // Rows of the door mirrors, which stick out beside the glasshouse.
@@ -223,55 +224,74 @@ const MIRROR_BOTTOM = 22;
  *
  * The 405 is a saloon: behind the side windows sits a broad white
  * C-pillar, then come the rear door window, the black B-pillar, the front
- * door window and the A-pillar; below them two doors with their handles,
- * the black rubbing strip, the dark sill and the two tyres.
+ * door window and the raked A-pillar; in front of that the bonnet and the
+ * front wing. Below them two doors with their handles, the black rubbing
+ * strip, the dark sill and the two tyres under their arches.
  */
 function flankPixel(y, j, width) {
   const far = width - 1 - j; // 0 at the far end
-  const wide = width > FLANK_STEP;
-  if (y <= 2) return 'w'; // roof
-  if (y <= 4) return 'W'; // roof edge, the drip rail
+  const f = width > FLANK_STEP ? FLANK_WIDE : FLANK;
+  if (y <= 4) {
+    // Roof, then the drip rail over the windows, as far as the windscreen.
+    if (j > f.roof + (y >= 3 ? 1 : 0)) return '.';
+    return y <= 2 ? 'w' : 'W';
+  }
   if (y <= 18) {
-    const c = (wide ? FLANK_GLASS_WIDE : FLANK_GLASS)[j];
+    // The A-pillar leans forward on its way down to the bonnet.
+    const a = f.aTop + Math.round(((f.aBottom - f.aTop) * (y - 5)) / 13);
+    if (j > a) return y >= BONNET_TOP ? 'w' : '.'; // the bonnet in front of the windscreen
+    if (j === a) return 'w';
+    const c = f.glass[j] || 'G';
     return c === 'G' && y === 5 ? 'K' : c; // the door frames along the top
   }
-  if (y <= 21) return 'W'; // shoulder line under the windows
+  if (y <= 21) return 'W'; // shoulder line under the windows, the bonnet's edge
   if (y === 22) return 'H';
-  if (far === 0) return y >= 57 ? '.' : 'g'; // the body's far edge in shadow
-  const doorGap = j === (wide ? FLANK_DOOR_GAP_WIDE : FLANK_DOOR_GAP);
+  if (far === 0) return y >= 57 ? '.' : 'g'; // the front corner in shadow
+  const line = j === f.doorGap || j === f.frontEdge; // shut lines of the front door
+  const arch = j >= f.frontTyre[0] && j <= f.frontTyre[1];
   if (y <= 41) {
     if (j === 0 && y >= 31) return y === 31 || y === 41 ? 'l' : y <= 35 ? 'L' : 'p'; // the light wraps round
     if (j === 1 && y >= 31) return 'l';
-    if (y === FLANK_HANDLE_ROW && (wide ? FLANK_HANDLES_WIDE : FLANK_HANDLES).includes(j)) return 'K';
-    return doorGap ? 'g' : 'w';
+    if (y === FLANK_HANDLE_ROW && f.handles.includes(j)) return 'K';
+    return line ? 'g' : 'w';
   }
   if (y === 42) return 'w';
   if (y <= 48) {
-    if (j < 3) return y === 45 ? 'n' : 'K'; // bumper corner
-    if (y >= 44 && y <= 46) return 'K'; // black rubbing strip along the doors
-    return doorGap ? 'g' : 'w';
+    if (j < 3) return y === 45 ? 'n' : 'K'; // rear bumper corner
+    if (y >= 44 && y <= 46) return 'K'; // black rubbing strip, bumper to bumper
+    return line ? 'g' : 'w';
   }
-  if (y <= 56) return doorGap ? 'g' : 'w';
-  if (y <= 58) return 'g';
+  if (y <= 56) {
+    if (arch && y >= 54) return 'k'; // the front wheel arch
+    return line && !arch ? 'g' : 'w';
+  }
+  if (y <= 58) return arch ? 'k' : 'g';
   if (y <= 62) return 'k'; // sill and the shadow under it
   // Tyres: the rear tyre's wall, the gap under the car, the front tyre.
   if (j < 2) return y <= 71 ? 'k' : 'K';
-  if (wide && far <= 3 && y <= 71) return y >= 66 && y <= 68 && far >= 1 && far <= 2 ? 'm' : 'k';
+  if (arch && y <= 71) return y >= 66 && y <= 68 && f.hub.includes(j) ? 'm' : 'k';
   return '.';
 }
 
-// The glasshouse along the flank, rear corner first: w = C-pillar (body
-// colour), G = glass, K = B-pillar; the far end of the wide one is the
-// A-pillar.
-const FLANK_GLASS = 'wwGKG';
-const FLANK_GLASS_WIDE = 'wwwGGKGGGw';
-// The shut line between the two doors (under the B-pillar), and the door
-// handles, one at the back of each door.
-const FLANK_DOOR_GAP = 3;
-const FLANK_DOOR_GAP_WIDE = 5;
+// The flank's layout at the two turn levels, rear corner first (j):
+// roof and drip rail end over the windscreen; glass: w = C-pillar, G =
+// glass, K = B-pillar (glass on to the A-pillar); the A-pillar runs from
+// aTop at the roof to aBottom at the bonnet; the shut lines under the
+// B-pillar and at the front door's front edge; the door handles, one at the
+// back of each door; the front tyre and its hub.
+const FLANK = {
+  roof: 4, glass: 'wwGK', aTop: 5, aBottom: 5,
+  doorGap: 3, frontEdge: 5, handles: [2, 4], frontTyre: [5, 6], hub: [],
+};
+const FLANK_WIDE = {
+  roof: 8, glass: 'wwwGGGK', aTop: 9, aBottom: 11,
+  doorGap: 6, frontEdge: 11, handles: [5, 9], frontTyre: [10, 13], hub: [11, 12],
+};
+// Rows: the door handles, and the top of the bonnet beside the windscreen.
 const FLANK_HANDLE_ROW = 25;
-const FLANK_HANDLES = [2];
-const FLANK_HANDLES_WIDE = [4, 7];
+const BONNET_TOP = 17;
+// A row of the boot lid, as wide as the wing the bonnet sits on.
+const BONNET_WING_ROW = 25;
 
 /** Index of the body's outermost pixel in `row` on one side (mirrors excluded). */
 function bodyEdge(row, y, right) {
@@ -330,6 +350,20 @@ export function turnRows(rows, turn) {
         }
       }
     });
+    // The bonnet: the glasshouse sits inside the body's width, so its flank
+    // ends short of the car's front. In front of the windscreen the bonnet
+    // runs on to the front, as far as the wing below it.
+    const wing = bodyEdge(rows[BONNET_WING_ROW], BONNET_WING_ROW, right);
+    for (let y = BONNET_TOP; y < BOOT_TOP; y++) {
+      for (let j = 0; j < flank; j++) {
+        const gy = y - rise(j);
+        const gx = offset + (right ? wing + 1 + j : wing - 1 - j);
+        if (gy >= 0 && grid[gy][gx] === '.') {
+          grid[gy][gx] = y === BONNET_TOP ? 'W' : 'w';
+          drawn[gy][gx] = 1;
+        }
+      }
+    }
     // Where the body steps out (the rear window's slope, the mirrors, the
     // bumper) the risen columns leave a pixel or two of the flank empty:
     // fill them from the flank above, else from below.
@@ -346,13 +380,15 @@ export function turnRows(rows, turn) {
         }
       }
     }
-    // The mirror on the flank side sits at the flank's far end; the other
-    // one tucks in towards the glasshouse, behind the body.
-    const up = rise(flank - 1);
+    // The mirror on the flank side sits on the front door at the foot of
+    // the A-pillar; the other one tucks in towards the glasshouse, behind
+    // the body.
+    const at = (flank > FLANK_STEP ? FLANK_WIDE : FLANK).aBottom - 2;
+    const up = rise(at);
     for (const m of mirrors) {
       const near = right ? m.right : m.left;
       const farSide = right ? m.left : m.right;
-      const nx = right ? offset + m.r + flank - 1 : offset + m.l - flank - near.length + 1;
+      const nx = right ? offset + m.r + 1 + at : offset + m.l - 1 - at - near.length + 1;
       Array.from(near).forEach((c, i) => {
         if (c !== '.' && m.y - up >= 0) grid[m.y - up][nx + i] = c;
       });
@@ -383,10 +419,11 @@ export function glassShift(turn, row) {
 }
 
 // Glasshouse shift per turn level: [at the rear window's base, at the roof].
+// (The door mirrors at rows 17 to 20 must stay inside the sprite's width.)
 const GLASS_YAW = [
   [0, 0],
-  [2, 3],
-  [4, 6],
+  [2, 4],
+  [4, 7],
 ];
 
 function shiftRow(row, n) {

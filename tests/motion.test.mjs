@@ -299,3 +299,26 @@ test('in a turn the glasshouse moves towards the turn, the roof most', () => {
   assert.equal(glassShift(0, 5), 0);
   assert.ok(glassShift(1, 5) > 0 && glassShift(1, 5) < glassShift(2, 5), 'half a turn, less shift');
 });
+
+test('a turn frame shows the whole side, bonnet and front wheel included', () => {
+  for (const turn of [2, -2]) {
+    const rows = turnRows(frameRows({ roll: -turn, turn }), turn);
+    // How far out (from the car's centre) each row reaches on the flank side.
+    const reach = (y) => {
+      const r = rows[y];
+      if (turn > 0) {
+        let x = r.length - 1;
+        while (x >= 0 && r[x] === '.') x--;
+        return x;
+      }
+      return r.length - 1 - r.search(/[^.]/);
+    };
+    const wing = Math.max(...[24, 25, 26, 27].map(reach));
+    const bonnet = Math.max(...[14, 15, 16, 17, 18].map(reach));
+    assert.ok(wing - bonnet <= 1, `${turn}: the bonnet runs to the front (${bonnet} vs ${wing})`);
+    // The front tyre: tyre pixels well beyond the rear tyre, past a gap.
+    const tyreRow = rows[65].replace(/[^kKm]/g, '.');
+    const side = turn > 0 ? tyreRow : [...tyreRow].reverse().join('');
+    assert.match(side, /k\.+[kKm]+\.*$/, `${turn}: a front tyre at the far end`);
+  }
+});
