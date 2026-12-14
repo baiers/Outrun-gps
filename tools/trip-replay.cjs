@@ -7,7 +7,7 @@
  * problem from the report (tools/trip.mjs) can be seen as the driver saw it.
  *
  *   NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at HH:MM:SS ...]
- *       [--before 45] [--span 6] [--step 0.5] [--out DIR] [--cache DIR] [--photo]
+ *       [--before 45] [--span 6] [--step 0.5] [--out DIR] [--cache DIR] [--photo] [--aerial]
  *
  * Without --at it takes the problems the report finds (at most 6).
  * For each moment the app starts `before` seconds earlier with the settings,
@@ -18,7 +18,10 @@
  * the app's state at each picture. With --photo, DIR/HHMMSS-photo.png has
  * the app's picture at the moment next to a free street photo (Panoramax,
  * or Mapillary when its token is set up) from the same place, turned the
- * same way with the same lens (tools/street-photo.py).
+ * same way with the same lens (tools/street-photo.py). With --aerial,
+ * DIR/HHMMSS-aerial.png has it next to an aerial photo turned the car's way,
+ * with the app's car, the raw GPS readings and the route drawn on top
+ * (tools/aerial.py).
  *
  * The app is today's code, not the version that drove: the point is to see
  * whether a problem is still there. Map data comes from the OpenStreetMap
@@ -42,6 +45,7 @@ function args(argv) {
     const a = argv[i];
     if (a === '--at') out.at.push(argv[++i]);
     else if (a === '--photo') out.photo = true;
+    else if (a === '--aerial') out.aerial = true;
     else if (a.startsWith('--')) out[a.slice(2)] = /^\d/.test(argv[i + 1]) ? Number(argv[++i]) : argv[++i];
     else out.file = a;
   }
@@ -269,25 +273,45 @@ async function replayMoment(trip, normalizeOsrm, opt, hms, server) {
   // One sheet with all the pictures, labelled with the trip's clock.
   const sheet = path.join(opt.out, `${stamp}.png`);
   execFileSync('python3', ['-I', path.join(__dirname, 'contact-sheet.py'), sheet, ...frames.flatMap((f) => [f.file, f.clock])]);
-  // The picture at the moment itself is kept (for the street photo).
+  // The picture at the moment itself is kept (for the comparisons).
   const mid = frames[Math.floor(frames.length / 2)];
   const appPic = path.join(opt.out, `${stamp}-app.png`);
   fs.copyFileSync(mid.file, appPic);
   for (const f of frames) fs.unlinkSync(f.file);
-  let photo = null;
-  if (opt.photo && mid.car) {
-    photo = path.join(opt.out, `${stamp}-photo.png`);
+  const where = mid.car ? ['--lat', String(mid.car.lat), '--lon', String(mid.car.lon), '--heading', String(mid.heading)] : null;
+  const compare = (tool, out, extra) => {
     try {
-      const out = execFileSync('python3', ['-I', path.join(__dirname, 'street-photo.py'),
-        '--lat', String(mid.car.lat), '--lon', String(mid.car.lon), '--heading', String(mid.heading),
-        '--camera', settings.camera || 'medium', '--app', appPic, '--label', hms, '--out', photo]).toString().trim();
-      console.log(`  ${out}`);
+      const said = execFileSync('python3', ['-I', path.join(__dirname, tool), ...where, '--app', appPic, '--label', hms, '--out', out, ...extra]).toString().trim();
+      console.log(`  ${said}`);
+      return out;
     } catch (err) {
-      console.log(`  Street photo failed: ${String(err.stderr || err.message).trim()}`);
-      photo = null;
+      console.log(`  ${tool} failed: ${String(err.stderr || err.message).trim()}`);
+      return null;
     }
+  };
+  const photo = opt.photo && where ? compare('street-photo.py', path.join(opt.out, `${stamp}-photo.png`), ['--camera', settings.camera || 'medium']) : null;
+  let aerial = null;
+  if (opt.aerial && where) {
+    const overlay = path.join(opt.out, `${stamp}-aerial.json`);
+    fs.writeFileSync(overlay, JSON.stringify(aerialOverlay(trip, normalizeOsrm, W, from, to, frames, mid)));
+    aerial = compare('aerial.py', path.join(opt.out, `${stamp}-aerial.png`), ['--overlay', overlay]);
   }
-  return { sheet, frames, errors, photo };
+  return { sheet, frames, errors, photo, aerial };
+}
+
+/** What the aerial photo shows on top: the app's car, the raw GPS and the route at the moment. */
+function aerialOverlay(trip, normalizeOsrm, W, from, to, frames, mid) {
+  const gps = trip.fixes.filter((f) => f.w >= from - 3000 && f.w <= to + 1000)
+    .map((f) => ({ lat: f.lat, lon: f.lon, acc: f.acc, dt: (f.w - W) / 1000, ok: f.ok }));
+  const nav = situationAt(trip, W).nav;
+  const route = nav && (nav.route || (nav.json ? normalizeOsrm(nav.json) : null));
+  const near = (lon, lat) => Math.hypot((lat - mid.car.lat) * 111320, (lon - mid.car.lon) * 111320 * Math.cos((lat * Math.PI) / 180)) < 150;
+  return {
+    car: { lat: mid.car.lat, lon: mid.car.lon, heading: mid.heading },
+    carPath: frames.filter((f) => f.car).map((f) => [f.car.lat, f.car.lon]),
+    gps,
+    route: route ? route.geometry.filter(([lon, lat]) => near(lon, lat)) : [],
+  };
 }
 
 module.exports = { overpassFromOsmApi, routesFromTrip, fakeSensors };
@@ -295,7 +319,7 @@ module.exports = { overpassFromOsmApi, routesFromTrip, fakeSensors };
 if (require.main === module) (async () => {
   const opt = args(process.argv.slice(2));
   if (!opt.file) {
-    console.log('usage: NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at HH:MM:SS ...] [--before 45] [--span 6] [--step 0.5] [--out DIR] [--photo]');
+    console.log('usage: NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at HH:MM:SS ...] [--before 45] [--span 6] [--step 0.5] [--out DIR] [--photo] [--aerial]');
     process.exit(1);
   }
   const { loadTrip, analyse } = await import('./trip-analyse.mjs');
