@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.4.3';
+export const APP_VERSION = '1.4.4';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -34,7 +34,11 @@ export const API = {
 // GPS
 // ---------------------------------------------------------------------------
 export const GPS = {
-  watchOptions: { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 },
+  // maximumAge 0: never a cached position, each one is measured fresh.
+  watchOptions: { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
+  // A fix is dated by when it was measured (its own time stamp), not by when
+  // it reached the app, but never older than this (a phone clock that is off).
+  maxFixAgeMs: 2000,
   // Show "Søger GPS..." when no fix has arrived for this long.
   lostAfterMs: 10000,
   // After POSITION_UNAVAILABLE / TIMEOUT we restart the watch after this delay.
@@ -56,7 +60,14 @@ export const NAV = {
   // Off route when further than this from the route line (metres)...
   offRouteDistance: 40,
   // ...for at least this long (ms). Then a new route is requested.
-  offRouteTimeMs: 5000,
+  offRouteTimeMs: 3000,
+  // Sooner when the car clearly heads away from the route (another road at
+  // a junction): this far off it (or the GPS accuracy, if worse), heading
+  // more than offRouteAngle degrees from the route's direction, for this
+  // long. The heading is the gyroscope's when it turns the car, else the GPS's.
+  offRouteNear: 20,
+  offRouteAngle: 50,
+  offRouteFastMs: 1500,
   // Never ask for a new route more often than this (ms).
   rerouteMinIntervalMs: 10000,
   // We say "Ankommet" when this close to the destination (metres).
@@ -76,6 +87,17 @@ export const NAV = {
   followGain: 0.5,         // extra m/s per metre of gap
   followSpeedLag: 3,       // 1/s, how quickly the speed on screen adapts
   followJump: 80,          // metres
+  // The GPS position reaches the app late (the receiver filters it). With
+  // the phone's gyroscope on a route (cornersync.js) the app sees each
+  // corner the moment the car turns, measures how late the GPS is and
+  // shows the car that much further on: the lead, learnt a share at a time,
+  // at most leadMax seconds, kept on the phone for the next trip.
+  leadMax: 2,              // seconds
+  leadLearn: 0.6,          // share of each corner's measurement taken on
+  leadLearnSpeed: 5,       // m/s, learn only at a steady speed: slower, the GPS
+                           // speed still lags a car pulling away and the
+                           // measurement says more about that than the GPS
+  syncRate: 6,             // 1/s, how fast the car catches up in a corner
   // An active route older than this is not resumed after a restart (ms).
   resumeMaxAgeMs: 2 * 60 * 60 * 1000,
   // Max entries kept in the destination history.
@@ -144,8 +166,10 @@ export const WORLD = {
   prefetchStepMetres: 5000,
   // At most this many tiles are kept on the GPU; the farthest go first.
   maxTiles: 40,
-  // Tiles asked for in one Overpass request.
+  // Tiles asked for in one Overpass request: few for the map the car needs
+  // now (a small request is answered sooner), more for the prefetch.
   batchTiles: 4,
+  batchTilesWanted: 2,
   // Overpass API servers, tried in order. Fair use: one request at a time.
   overpass: [
     'https://overpass-api.de/api/interpreter',
@@ -153,8 +177,12 @@ export const WORLD = {
   ],
   timeoutMs: 40000,
   minIntervalMs: 1500,
-  // Waits after failed downloads (ms), the last value repeats.
+  // Waits after failed downloads (ms), the last value repeats. The map the
+  // car needs now and the prefetch count their failures apart, so a busy
+  // server that refuses the prefetch does not hold up the map around the car
+  // (the next try goes to the other server); the prefetch waits longer.
   retryMs: [5000, 15000, 30000, 60000],
+  prefetchRetryMs: [30000, 60000, 120000],
   // Downloaded tiles are kept on the phone this long, at most this many.
   cacheDays: 30,
   cacheMaxTiles: 600,
@@ -268,6 +296,23 @@ export const CAR_MOTION = {
 // The phone's motion sensor (motionsensor.js), when the car's turning should
 // follow the phone (Settings → Bilens sving → Telefonen) instead of the GPS.
 // ---------------------------------------------------------------------------
+// Corner sync (cornersync.js): the gyroscope's heading against the route's.
+export const CORNER_SYNC = {
+  minSpeed: 2,        // m/s
+  minTurn: 20,        // degrees the car has turned past the road under it
+  tolerance: 4,       // degrees: the route ahead has the car's heading
+  searchAhead: 35,    // metres of route searched for that heading
+  // Only tight corners (a turn at a junction): the route bends at a point
+  // there, while a car takes a wide corner on a curve that starts well
+  // before that point, and would be put too far on. Radius = speed / turn rate.
+  maxRadius: 12,      // metres
+  straightRate: 3,    // deg/s: the car drives straight below this...
+  anchorAfter: 1,     // ...for this long (s), on a straight bit of route:
+  straightSpan: 12,   // the route within this many metres...
+  straightRoute: 6,   // ...turns less than this (degrees); then the car's
+                      // heading is set to the route's (the gyro drifts)
+};
+
 export const MOTION_SENSOR = {
   upSmoothing: 1.5, // seconds of smoothing on gravity, which says where up is
   staleMs: 1000,    // older readings are not used (the GPS takes over)
@@ -434,6 +479,7 @@ export const STORAGE_KEYS = {
   activeRoute: 'outrun.activeRoute',
   lastState: 'outrun.lastState',
   geocodeCachePrefix: 'outrun.cache.photon.',
+  gpsLead: 'outrun.gpsLead',
 };
 
 // Demo mode starts here when there is no route (Odense, Banegården).

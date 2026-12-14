@@ -222,6 +222,9 @@ export class WorldManager {
     } else if (m.type === 'prefetch') {
       this.prefetchLeft = m.left;
       this.prefetchTotal = m.total;
+    } else if (m.type === 'net') {
+      // The last download for the map around the car (not the prefetch).
+      if (!m.ahead || m.error) this.net = { ms: m.ms, error: m.error, ahead: m.ahead };
     }
   }
 

@@ -16,7 +16,7 @@
  * (or right away when no trip is running).
  */
 
-const VERSION = '1.4.3';
+const VERSION = '1.4.4';
 const CACHE = `outrun-v${VERSION}`;
 
 // Every file the app needs, relative to this file.
@@ -33,6 +33,7 @@ const APP_FILES = [
   'js/instructions.js',
   'js/carsprite.js',
   'js/motionsensor.js',
+  'js/cornersync.js',
   'js/renderer.js',
   'js/road.js',
   'js/routing.js',

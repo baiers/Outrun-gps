@@ -27,6 +27,7 @@ import { WorldManager } from './world/world.js';
 import { CarPose, forwardOf } from './world/pose.js';
 import { CarMotion } from './carmotion.js';
 import { MotionSensor } from './motionsensor.js';
+import { CornerSync } from './cornersync.js';
 import { Hud } from './hud.js';
 import { Screens } from './screens.js';
 import { STATES, createStateMachine, createStore, sanitizeSettings } from './state.js';
@@ -43,7 +44,7 @@ import {
   curvatureToCurve,
 } from './road.js';
 import { WakeLock } from './wakelock.js';
-import { approach, debounce, haversine, log, toRad, wrapDeg } from './utils.js';
+import { approach, clamp, debounce, haversine, log, toRad, wrapDeg } from './utils.js';
 
 // ===========================================================================
 // The parts
@@ -63,6 +64,7 @@ const world = renderer.mode === 'gl' ? new WorldManager(renderer.world) : null;
 const pose = new CarPose();
 const carMotion = new CarMotion();
 const motionSensor = new MotionSensor();
+const cornerSync = new CornerSync();
 const hud = new Hud();
 const wakeLock = new WakeLock();
 const geocoder = createGeocoder(store.storage);
@@ -74,6 +76,7 @@ const app = {
   gps: settings.demo ? demoGps : realGps, // the active position source
   gpsStatus: 'off',
   fix: null, // last accepted GPS fix
+  fixAge: null, // seconds from measuring it to receiving it (diagnostics)
   fixAt: 0, // performance.now() of that fix
   online: navigator.onLine,
   permission: 'unknown',
@@ -108,6 +111,8 @@ const app = {
   // (only the realtime sky uses it).
   clockOffset: clockOffsetFromUrl(),
 };
+// How late this phone's GPS is, learnt on earlier trips (cornersync.js).
+app.smoother.lead = store.loadGpsLead();
 
 function clockOffsetFromUrl() {
   const m = /[?&]clock=([^&]+)/.exec(location.search);
@@ -189,6 +194,43 @@ function applyTheme(name) {
   renderer.setTheme(key, theme);
   hud.setTheme(theme);
   screens.setAccent(theme.accent);
+}
+
+/**
+ * One line for test drives, next to the FPS counter: how old the GPS fix
+ * was when it arrived, the GPS lead learnt in corners, and the map: tiles
+ * waiting, how long the last download took and why it failed.
+ */
+function diagnostics() {
+  const parts = [];
+  if (app.fixAge != null) parts.push(`GPS ${app.fixAge.toFixed(1)}s`);
+  parts.push(`forud ${app.smoother.lead.toFixed(1)}s`);
+  if (world) {
+    let map = `kort ${world.waiting || 0}`;
+    if (world.net) map += ` ${(world.net.ms / 1000).toFixed(1)}s${world.net.error ? ` ${world.net.ahead ? 'forud ' : ''}${world.net.error}` : ''}`;
+    parts.push(map);
+  }
+  return parts.join(' · ');
+}
+
+/** The gyroscope's turn rate (rad/s, + = right) when it turns the car, else null. */
+function sensorYawNow() {
+  return settings.turnSource === 'phone' && !settings.demo ? motionSensor.current() : null;
+}
+
+/**
+ * With the gyroscope on a route: the car into the corner it is really in,
+ * and once per corner, learn how late the GPS is (cornersync.js).
+ */
+function syncCorner(dt, now, along) {
+  const sync = cornerSync.step(dt, sensorYawNow(), (a) => world.path.headingAt(a), along, app.smoother.speed);
+  if (!sync) return;
+  app.smoother.atLeast(sync.target);
+  if (sync.learn) {
+    const lead = app.smoother.learnLead(sync.target, now);
+    store.saveGpsLead(lead);
+    log.info(`Corner: the car was ${(sync.target - along).toFixed(1)} m further on; GPS lead now ${lead.toFixed(2)} s`);
+  }
 }
 
 /** Where we are, for the realtime sky: GPS, else the car in the world, else the demo start. */
@@ -290,6 +332,11 @@ function onGpsStatus(status) {
 
 function onFix(fix) {
   const now = performance.now();
+  // When the fix was measured, in this clock: by its own time stamp, as the
+  // GPS hands it over a moment later (at most GPS.maxFixAgeMs, in case the
+  // phone's clock is off).
+  app.fixAge = (Date.now() - fix.timestamp) / 1000; // for the diagnostics line
+  const measured = now - clamp(Date.now() - fix.timestamp, 0, GPS.maxFixAgeMs);
   app.fix = fix;
   app.fixAt = now;
   // Far from where the world started (another city): start a fresh world.
@@ -298,8 +345,8 @@ function onFix(fix) {
   if (fix.speed > 2) app.lastMovingAt = now;
   updateFreeCurve(fix);
 
-  if (app.nav) navOnFix(fix, now);
-  else app.smoother.onFix(null, fix.speed, now);
+  if (app.nav) navOnFix(fix, measured);
+  else app.smoother.onFix(null, fix.speed, measured);
 
   // Waiting on the confirm screen for a first position?
   if (app.pending && app.pending.status === 'waiting' && machine.current === STATES.CONFIRM) requestRoute();
@@ -422,6 +469,7 @@ function startNavigation(prepared, destination, { resumed = false } = {}) {
     source: new RouteCurveSource(prepared.curves),
     goalSegment: Math.floor(prepared.length / ROAD.segmentMetres),
     offSince: 0,
+    awaySince: 0, // heading away from the route since (Date.now())
     offRoute: false,
     rerouting: false,
     lastRerouteAt: 0,
@@ -455,8 +503,16 @@ function navOnFix(fix, now) {
   const limit = Math.max(NAV.offRouteDistance, (fix.accuracy || 0) * 1.5);
   if (offDistance > limit) nav.offSince = nav.offSince || Date.now();
   else nav.offSince = 0;
+  // Clearly heading away from the route (another road at a junction): sooner.
+  const routeBearing = nav.prepared.pointAt(along).bearing;
+  const heading = cornerSync.heading ?? (fix.speed > GPS.minSpeedForHeading ? fix.heading : null);
+  const away = heading != null && routeBearing != null && Math.abs(wrapDeg(heading - routeBearing)) > NAV.offRouteAngle;
+  if (away && offDistance > Math.max(NAV.offRouteNear, fix.accuracy || 0)) nav.awaySince = nav.awaySince || Date.now();
+  else nav.awaySince = 0;
   const wasOff = nav.offRoute;
-  nav.offRoute = nav.offSince > 0 && Date.now() - nav.offSince > NAV.offRouteTimeMs;
+  nav.offRoute =
+    (nav.offSince > 0 && Date.now() - nav.offSince > NAV.offRouteTimeMs) ||
+    (nav.awaySince > 0 && Date.now() - nav.awaySince > NAV.offRouteFastMs);
   if (nav.offRoute && !wasOff) app.smoother.detach();
   app.smoother.onFix(nav.offRoute ? null : along, fix.speed, now);
 
@@ -495,6 +551,7 @@ async function maybeReroute(fix) {
     nav.source = new RouteCurveSource(prepared.curves);
     nav.goalSegment = Math.floor(prepared.length / ROAD.segmentMetres);
     nav.offSince = 0;
+    nav.awaySince = 0;
     nav.offRoute = false;
     nav.failures = 0;
     app.smoother.reset(0);
@@ -600,6 +657,7 @@ function tick(dt, now) {
   let goalSegment = -1;
   let speed; // m/s used for the car's motion
   let focus = null; // where the world should load map tiles
+  let onRoute = false; // the car is placed on the route this frame
 
   if (state === STATES.BOOT || state === STATES.PERMISSIONS || state === STATES.ERROR) {
     speed = DEMO.cruiseSpeed;
@@ -628,6 +686,8 @@ function tick(dt, now) {
     if (world && world.proj) {
       if (nav && !nav.offRoute && world.path && world.prepared === nav.prepared) {
         pose.onRoute(world.path, position, dt);
+        syncCorner(dt, now, position);
+        onRoute = true;
         focus = { ...nav.prepared.pointAt(position), along: position };
       } else {
         focus = freePose(now, dt);
@@ -636,13 +696,14 @@ function tick(dt, now) {
       }
     }
   }
+  if (!onRoute) cornerSync.reset();
   if (world) world.update(now, focus, app.online);
 
   // --- the car: rolling tyres, bumps, leaning in corners ---
   const placed = world && pose.ready;
   // With "Bilens sving: Telefonen" the gyroscope says how fast the car
   // turns; without a fresh reading the heading on screen does.
-  const sensorYaw = settings.turnSource === 'phone' && !settings.demo ? motionSensor.current() : null;
+  const sensorYaw = sensorYawNow();
   const motion = carMotion.step(dt, speed, placed ? pose.heading : null, placed ? pose.cornerAhead : null, sensorYaw);
   if (!app.sensorWarned && motionSensor.silent()) {
     app.sensorWarned = true;
@@ -743,6 +804,7 @@ function buildHudModel(state, position, now) {
     speed: fixFresh ? app.fix.speed : null,
     badges,
     fps: settings.showFps ? app.fps : null,
+    diagnostics: settings.showFps ? diagnostics() : null,
     showGear: state === STATES.HOME,
     showHomeButton: state === STATES.HOME,
     controlsVisible: false,

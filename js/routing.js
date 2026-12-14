@@ -371,6 +371,8 @@ export class ProgressSmoother {
     this.fixSpeed = 0;
     this.fixTime = null; // no fix yet
     this.fresh = true;
+    this.lead = 0; // seconds the GPS is late, shown that much further on (NAV.leadMax)
+    this.catchUpTo = null; // a corner says the car is really here: get there fast
   }
 
   /** `along` may be null when we only know the speed (free driving). */
@@ -396,6 +398,38 @@ export class ProgressSmoother {
     this.fixAlong = null;
     this.speed = 0;
     this.fresh = true;
+    this.catchUpTo = null;
+  }
+
+  /** Where the GPS says the car is now, `extra` seconds of lead added. */
+  predicted(now, extra = this.lead) {
+    if (this.fixAlong == null) return null;
+    const age = this.fixTime == null ? 0 : Math.max(0, (now - this.fixTime) / 1000);
+    return this.fixAlong + this.fixSpeed * Math.min(age + extra, NAV.coastMs / 1000);
+  }
+
+  /**
+   * The car is really at `along` at least (a corner, cornersync.js): the
+   * shown position catches up quickly, never back.
+   */
+  atLeast(along) {
+    if (along > this.position + 0.5) this.catchUpTo = Math.max(this.catchUpTo ?? -Infinity, along);
+  }
+
+  /**
+   * The car was really at `along` just now: learn how many seconds late the
+   * GPS is (a share of the measurement, NAV.leadLearn). Only at a steady
+   * speed, and a measurement no GPS could explain (more than leadMax late,
+   * or early) is left out. Returns the lead.
+   */
+  learnLead(along, now) {
+    const plain = this.predicted(now, 0);
+    if (plain == null || !(this.fixSpeed >= NAV.leadLearnSpeed)) return this.lead;
+    const late = (along - plain) / this.fixSpeed;
+    if (late < -0.5 || late > NAV.leadMax + 0.5) return this.lead;
+    const lead = this.lead + (late - this.lead) * NAV.leadLearn;
+    this.lead = Math.max(0, Math.min(NAV.leadMax, lead));
+    return this.lead;
   }
 
   step(dt, now) {
@@ -406,7 +440,7 @@ export class ProgressSmoother {
 
     let wanted = fixSpeed;
     if (this.fixAlong != null) {
-      const predicted = this.fixAlong + this.fixSpeed * Math.min(age, coast);
+      const predicted = this.predicted(now);
       const error = predicted - this.position;
       if (Math.abs(error) > NAV.followJump) {
         // Reroute or GPS catching up: no point in racing there.
@@ -418,6 +452,11 @@ export class ProgressSmoother {
     }
     this.speed = approach(this.speed, wanted, NAV.followSpeedLag, dt);
     this.position += this.speed * dt;
+    if (this.catchUpTo != null) {
+      const gap = this.catchUpTo - this.position;
+      if (gap > 0.3) this.position += gap * (1 - Math.exp(-NAV.syncRate * dt));
+      else this.catchUpTo = null;
+    }
     return this.position;
   }
 }

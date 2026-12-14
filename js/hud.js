@@ -142,6 +142,9 @@ export class Hud {
     this.show('home', el.home, model.showHomeButton);
     this.show('controls', el.controls, model.controlsVisible);
     this.show('fps', el.fps, model.fps != null);
-    if (model.fps != null) this.set('fpsText', (v) => { el.fps.textContent = v; }, `${Math.round(model.fps)} FPS`);
+    if (model.fps != null) {
+      const text = `${Math.round(model.fps)} FPS${model.diagnostics ? ` · ${model.diagnostics}` : ''}`;
+      this.set('fpsText', (v) => { el.fps.textContent = v; }, text);
+    }
   }
 }

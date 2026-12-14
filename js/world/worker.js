@@ -43,7 +43,10 @@ let online = true;
 const busy = new Set(); // keys being looked up or built right now
 const delivered = new Set(); // keys sent since the last 'want' that listed them
 let downloading = false;
-let failures = 0;
+let downloadingAhead = false; // the download running is for the prefetch
+let downloadCtrl = null; // aborts it: a wanted tile must not wait behind it
+let failures = 0; // in a row, of downloads for the map the car needs now
+let prefetchFailures = 0;
 let nextNetworkAt = 0;
 let endpoint = 0;
 let pumpTimer = 0;
@@ -150,14 +153,19 @@ async function pump() {
     status('offline', missing.filter((m) => !m.stale).length);
     return;
   }
-  if (downloading) return;
+  if (downloading) {
+    // The prefetch is downloading the route further on: the map the car
+    // needs now goes first (that batch goes back on the prefetch list).
+    if (downloadingAhead && downloadCtrl) downloadCtrl.abort('wanted');
+    return;
+  }
   const wait = nextNetworkAt - Date.now();
   if (wait > 0) {
     status(failures ? 'error' : 'loading', missing.length);
     pumpTimer = setTimeout(pump, wait);
     return;
   }
-  download(missing.slice(0, WORLD.batchTiles));
+  download(missing.slice(0, WORLD.batchTilesWanted));
 }
 
 /** A cached record that is recent enough and in the current format. */
@@ -212,6 +220,10 @@ function reportPrefetch(inFlight = 0) {
 /** Downloads a batch of tiles; `ahead` = for the prefetch, not wanted now. */
 async function download(batch, ahead = false) {
   downloading = true;
+  downloadingAhead = ahead;
+  const started = Date.now();
+  const ctrl = new AbortController();
+  downloadCtrl = ctrl;
   const keys = batch.map((b) => b.key);
   keys.forEach((k) => busy.add(k));
   // Keep reporting an error during retries, until a download works again.
@@ -223,7 +235,7 @@ async function download(batch, ahead = false) {
       return tileBounds(ty, tx);
     });
     const url = WORLD.overpass[endpoint % WORLD.overpass.length];
-    const json = await post(url, buildOverpassQuery(bounds));
+    const json = await post(url, buildOverpassQuery(bounds), ctrl);
     if (json.remark && /error|timed out/i.test(json.remark)) throw new Error(json.remark);
     const tiles = keys.map((key) => ({ key, ...parseKey(key) }));
     const parsed = parseOsm(json.elements || [], tiles);
@@ -235,29 +247,43 @@ async function download(batch, ahead = false) {
       stored.add(key);
       if (wanted.includes(key)) deliver(key, data);
     }
-    failures = 0;
+    if (ahead) prefetchFailures = 0;
+    else failures = 0;
+    net(started, ahead, '');
     nextNetworkAt = Date.now() + WORLD.minIntervalMs;
     if (ahead) nextPrefetchAt = Date.now() + WORLD.prefetchIntervalMs;
   } catch (err) {
-    failures++;
-    endpoint++; // try the next server next time
-    const delays = WORLD.retryMs;
-    nextNetworkAt = Date.now() + delays[Math.min(failures - 1, delays.length - 1)];
-    // Fall back to old cached copies while the server is unavailable.
-    for (const b of batch) if (b.stale && wanted.includes(b.key)) deliver(b.key, b.stale);
-    if (ahead) prefetch.unshift(...keys.filter((k) => !prefetch.includes(k))); // try again later
-    else status('error', keys.length);
+    net(started, ahead, ctrl.signal.aborted ? String(ctrl.signal.reason || 'aborted') : err.message || 'error');
+    if (ctrl.signal.aborted && ctrl.signal.reason === 'wanted') {
+      // Stopped for the map the car needs now: no failure, no wait.
+      prefetch.unshift(...keys.filter((k) => !prefetch.includes(k)));
+    } else if (ahead) {
+      prefetchFailures++;
+      endpoint++; // try the next server next time
+      const delays = WORLD.prefetchRetryMs;
+      nextPrefetchAt = Date.now() + delays[Math.min(prefetchFailures - 1, delays.length - 1)];
+      prefetch.unshift(...keys.filter((k) => !prefetch.includes(k))); // try again later
+    } else {
+      failures++;
+      endpoint++;
+      const delays = WORLD.retryMs;
+      nextNetworkAt = Date.now() + delays[Math.min(failures - 1, delays.length - 1)];
+      // Fall back to old cached copies while the server is unavailable.
+      for (const b of batch) if (b.stale && wanted.includes(b.key)) deliver(b.key, b.stale);
+      status('error', keys.length);
+    }
   } finally {
     keys.forEach((k) => busy.delete(k));
     downloading = false;
+    downloadingAhead = false;
+    downloadCtrl = null;
     if (ahead) reportPrefetch();
     pumpTimer = setTimeout(pump, Math.max(0, nextNetworkAt - Date.now()));
   }
 }
 
-async function post(url, query) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), WORLD.timeoutMs);
+async function post(url, query, ctrl) {
+  const timer = setTimeout(() => ctrl.abort('timeout'), WORLD.timeoutMs);
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -271,6 +297,11 @@ async function post(url, query) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** How the last download went, for the diagnostics line (Settings → FPS). */
+function net(started, ahead, error) {
+  self.postMessage({ type: 'net', ms: Date.now() - started, ahead, error });
 }
 
 let lastStatus = '';

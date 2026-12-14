@@ -131,6 +131,14 @@ export function createStore(storage = createStorage()) {
     },
 
     /** Saves the route being driven, so it can be resumed after a restart. */
+    /** How many seconds late the GPS is on this phone (cornersync.js), 0 when unknown. */
+    loadGpsLead() {
+      const v = Number(storage.get(STORAGE_KEYS.gpsLead, 0));
+      return Number.isFinite(v) ? Math.max(0, Math.min(NAV.leadMax, v)) : 0;
+    },
+    saveGpsLead(seconds) {
+      storage.set(STORAGE_KEYS.gpsLead, Math.round(seconds * 1000) / 1000);
+    },
     saveActiveRoute(route, destination, now = Date.now()) {
       return storage.set(STORAGE_KEYS.activeRoute, { route, destination, savedAt: now });
     },

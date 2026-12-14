@@ -132,10 +132,13 @@ async function openApp({ demo = true, route = 'short', geolocation = null, sw = 
     });
   }
   const calls = { routing: 0, search: 0, overpass: 0 };
-  const state = { route, overpass };
+  // Tests may change these while running; `overpassStarts` is when each
+  // map request came in (ms, Date.now()).
+  const state = { route, overpass, overpassDelayMs: 0, overpassStarts: [] };
   await context.route('https://routing.openstreetmap.de/**', (r) => {
     calls.routing++;
-    r.fulfill({ status: 200, contentType: 'application/json', body: fixture(`osrm-${state.route}.json`) });
+    if (state.route === 'fail') r.fulfill({ status: 504, body: 'busy' });
+    else r.fulfill({ status: 200, contentType: 'application/json', body: fixture(`osrm-${state.route}.json`) });
   });
   await context.route('https://photon.komoot.io/**', (r) => {
     calls.search++;
@@ -145,13 +148,17 @@ async function openApp({ demo = true, route = 'short', geolocation = null, sw = 
   });
   const overpassMock = (r) => {
     calls.overpass++;
+    state.overpassStarts.push(Date.now());
     if (state.overpass === 'fail') {
       r.fulfill({ status: 504, body: 'busy' });
       return;
     }
     const body = r.request().postData() || '';
     const query = decodeURIComponent(body.replace(/^data=/, '').replace(/\+/g, ' '));
-    r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(syntheticCity(query)) });
+    const answer = () => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(syntheticCity(query)) })
+      .catch(() => {}); // the app gave up on it (aborted)
+    if (state.overpassDelayMs) setTimeout(answer, state.overpassDelayMs);
+    else answer();
   };
   await context.route('https://overpass-api.de/**', overpassMock);
   await context.route('https://overpass.private.coffee/**', overpassMock);

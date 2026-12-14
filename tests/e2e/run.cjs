@@ -448,6 +448,176 @@ const scenarios = {
     }
   },
 
+  /**
+   * GPS 1.5 s late, gyroscope on time, through two sharp corners: the car is
+   * put in the corner it really is in, and the app learns how late the GPS
+   * is and keeps that.
+   */
+  async cornersync() {
+    const lag = 1.5;
+    const speed = 10;
+    const pts = routePoints('short', 12);
+    const t = await openApp({ demo: false, geolocation: pts[0] });
+    const { page, context } = t;
+    let driving = true;
+    try {
+      await waitForState(page, 'HOME');
+      await context.grantPermissions(['accelerometer', 'gyroscope']);
+      // The real car: drives the route at a steady speed and turns exactly
+      // as the road does. The gyroscope reports that at 60 Hz, as a phone in
+      // a landscape holder does (up is its +x axis, right turn is -beta).
+      await page.evaluate(() => {
+        window.__truth = { along: 0, speed: 0 };
+        let last = performance.now();
+        let heading = null;
+        window.__gyro = setInterval(() => {
+          const now = performance.now();
+          const dt = (now - last) / 1000;
+          last = now;
+          const truth = window.__truth;
+          truth.along += truth.speed * dt;
+          const path = window.__outrun.world && window.__outrun.world.path;
+          let yaw = 0;
+          if (path && truth.speed > 0) {
+            const h = path.headingAt(truth.along);
+            if (heading != null && dt > 0) yaw = ((((h - heading) % 360) + 540) % 360 - 180) / dt;
+            heading = h;
+          }
+          window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+            accelerationIncludingGravity: { x: 9.81, y: 0, z: 0 },
+            rotationRate: { alpha: 0, beta: -yaw, gamma: 0 },
+            interval: 16,
+          }));
+        }, 16);
+      });
+      await page.click('#hud-gear');
+      await waitForState(page, 'SETTINGS');
+      await page.click('#set-turns button[data-value="phone"]');
+      await page.click('#btn-settings-back');
+      await waitForState(page, 'HOME');
+      assert(await page.evaluate(() => window.__outrun.settings.turnSource === 'phone'), 'gyroscope turns the car');
+      await startTrip(page, 'Fruens Bøge');
+      await page.waitForFunction(() => window.__outrun.app.nav && window.__outrun.app.nav.prepared && window.__outrun.world.path);
+      await page.evaluate((v) => { window.__truth.speed = v; }, speed);
+
+      // The GPS: once a second, where the real car was 1.5 s ago.
+      const gps = (async () => {
+        while (driving) {
+          const p = await page.evaluate((late) => {
+            const truth = window.__truth;
+            return window.__outrun.app.nav.prepared.pointAt(Math.max(0, truth.along - truth.speed * late));
+          }, lag);
+          await context.setGeolocation({ latitude: p.lat, longitude: p.lon, accuracy: 6 });
+          await sleep(1000);
+        }
+      })();
+
+      // Watch how far behind the real car the car on screen is.
+      const behind = [];
+      const corners = [217, 496];
+      const until = corners[1] + 40;
+      while (true) {
+        const s = await page.evaluate(() => ({ truth: window.__truth.along, shown: window.__outrun.app.smoother.position }));
+        if (s.truth > until) break;
+        const near = corners.findIndex((c) => Math.abs(s.truth - c) < 15);
+        if (near >= 0) behind.push({ corner: near, gap: s.truth - s.shown });
+        await sleep(100);
+      }
+      driving = false;
+      await gps;
+      const lead = await page.evaluate(() => window.__outrun.app.smoother.lead);
+      const saved = await page.evaluate(() => Number(localStorage.getItem('outrun.gpsLead')));
+      const worst = (i) => Math.max(...behind.filter((b) => b.corner === i).map((b) => b.gap));
+      console.log(`    lead learnt ${lead.toFixed(2)} s, saved ${saved}; worst gap first corner ${worst(0).toFixed(1)} m, second ${worst(1).toFixed(1)} m (GPS alone ${lag * speed} m)`);
+      assert(lead > 0.5 && lead <= lag + 0.5, `GPS lead learnt (${lead})`);
+      assert(Math.abs(saved - lead) < 0.6, `GPS lead saved (${saved})`);
+      assert(worst(1) < lag * speed * 0.6, `second corner: car on screen near the real one (${worst(1)} m behind)`);
+      assert(Math.min(...behind.map((b) => b.gap)) > -6, 'never far ahead of the real car');
+      assert(await appState(page) === 'NAVIGATING', 'still on the route');
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+    } finally {
+      driving = false;
+      await page.evaluate(() => clearInterval(window.__gyro)).catch(() => {});
+      await t.close();
+    }
+  },
+
+  /**
+   * A slow map server: the map where the car is now does not wait behind the
+   * download of the route further ahead, which is stopped and done later.
+   * The car turns up somewhere the map has nothing yet (after 30 s without
+   * GPS, so it is not taken for a glitch) and drives off there; no new route
+   * comes, so the map around the car is all it needs.
+   */
+  async mapslow() {
+    const delay = 8000;
+    const pts = routePoints('long', 12);
+    const t = await openApp({ demo: false, route: 'long', geolocation: pts[0] });
+    const { page, context } = t;
+    try {
+      await waitForState(page, 'HOME');
+      await startTrip(page, 'Nyborg');
+      // The map along the first 2.5 km comes first...
+      await page.waitForFunction(() => {
+        const w = window.__outrun.world;
+        return w.loaded.size > 0 && w.want.length === 0;
+      }, null, { timeout: 60000 });
+      // ...then the prefetch of the rest of the route, from now on slowly.
+      t.state.overpassDelayMs = delay;
+      const silentFrom = Date.now();
+      await sleep(32000);
+      const asked = t.state.overpassStarts.length;
+      while (t.state.overpassStarts.length === asked) {
+        assert(Date.now() - silentFrom < 32000 + 3 * delay, 'the prefetch asks for more of the route');
+        await sleep(50);
+      }
+      // Right then: the car is 1.5 km north of the route and drives north.
+      t.state.route = 'fail';
+      const away = { lat: pts[0].lat + 0.0135, lon: pts[0].lon };
+      await page.evaluate(async (p) => {
+        const { tileOf, tileKey } = await import('./js/world/tiles.js');
+        const tile = tileOf(p.lat, p.lon);
+        const key = tileKey(tile.ty, tile.tx);
+        window.__map = {};
+        window.__mapWatch = setInterval(() => {
+          const w = window.__outrun.world;
+          const now = performance.now();
+          if (window.__map.wanted == null && w.want.includes(key)) window.__map.wanted = now;
+          if (window.__map.loaded == null && w.loaded.has(key)) window.__map.loaded = now;
+        }, 20);
+      }, away);
+      let driving = true;
+      const drive = (async () => {
+        for (let i = 0; driving; i++) {
+          await context.setGeolocation({ latitude: away.lat + i * 0.00009, longitude: away.lon, accuracy: 8 });
+          await sleep(1000);
+        }
+      })();
+      try {
+        await page.waitForFunction(() => window.__map.loaded != null, null, { timeout: 4 * delay });
+      } finally {
+        driving = false;
+        await drive;
+      }
+      const map = await page.evaluate(() => window.__map);
+      const took = map.loaded - map.wanted;
+      console.log(`    map where the car is ${(took / 1000).toFixed(1)} s after it was wanted (one request takes ${delay / 1000} s)`);
+      assert(took < delay + 2000, `the map around the car did not wait for the prefetch (${took} ms)`);
+      // The stopped prefetch goes on afterwards.
+      const after = t.state.overpassStarts.length;
+      const from = Date.now();
+      while (t.state.overpassStarts.length === after && Date.now() - from < 3 * delay) await sleep(200);
+      assert(t.state.overpassStarts.length > after, 'the prefetch carries on');
+      const net = await page.evaluate(() => window.__outrun.world.net);
+      assert(net && !net.error && net.ms >= delay - 500, `the diagnostics know the last map download (${JSON.stringify(net)})`);
+      // The browser logs the refused route requests; nothing else.
+      const unexpected = t.errors.filter((e) => !e.includes('status of 504'));
+      assert(unexpected.length === 0, `no page errors: ${unexpected.join(' | ')}`);
+    } finally {
+      await t.close();
+    }
+  },
+
   /** The map server keeps failing: the trip goes on with the route road only. */
   async mapfail() {
     const t = await openApp({ demo: true, route: 'long', overpass: 'fail' });
