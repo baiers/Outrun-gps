@@ -7,7 +7,7 @@
  * problem from the report (tools/trip.mjs) can be seen as the driver saw it.
  *
  *   NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at HH:MM:SS ...]
- *       [--before 45] [--span 6] [--step 0.5] [--out DIR] [--cache DIR] [--streetview]
+ *       [--before 45] [--span 6] [--step 0.5] [--out DIR] [--cache DIR] [--photo]
  *
  * Without --at it takes the problems the report finds (at most 6).
  * For each moment the app starts `before` seconds earlier with the settings,
@@ -15,9 +15,10 @@
  * readings (with their age) and motion sensor at the recorded times. It
  * takes a picture every `step` seconds for `span` seconds around the
  * moment, and puts them on one sheet: DIR/HHMMSS.png. DIR/HHMMSS.json has
- * the app's state at each picture. With --streetview, DIR/HHMMSS-sv.png has
- * the app's picture at the moment next to Google Street View from the same
- * place and direction (tools/streetview.py; needs the session's key).
+ * the app's state at each picture. With --photo, DIR/HHMMSS-photo.png has
+ * the app's picture at the moment next to a free street photo (Panoramax,
+ * or Mapillary when its token is set up) from the same place, turned the
+ * same way with the same lens (tools/street-photo.py).
  *
  * The app is today's code, not the version that drove: the point is to see
  * whether a problem is still there. Map data comes from the OpenStreetMap
@@ -40,7 +41,7 @@ function args(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--at') out.at.push(argv[++i]);
-    else if (a === '--streetview') out.streetview = true;
+    else if (a === '--photo') out.photo = true;
     else if (a.startsWith('--')) out[a.slice(2)] = /^\d/.test(argv[i + 1]) ? Number(argv[++i]) : argv[++i];
     else out.file = a;
   }
@@ -186,9 +187,16 @@ function fakeSensors() {
 
 async function replayMoment(trip, normalizeOsrm, opt, hms, server) {
   const W = wallOf(trip, hms);
-  const S = W - opt.before * 1000;
   const from = W - (opt.span / 2) * 1000;
   const to = W + (opt.span / 2) * 1000;
+  // The app reroutes and arrives by itself, but only the driver starts or
+  // stops a route: when that happened in the lead-up, start just after it.
+  let S = W - opt.before * 1000;
+  const tapped = trip.events.filter((e) => e.type === 'nav' && ['start', 'stop'].includes(e.data[0]) && e.w > S && e.w < from).pop();
+  if (tapped) {
+    S = tapped.w + 1;
+    console.log(`  the route was ${tapped.data[0] === 'start' ? 'started' : 'stopped'} at ${trip.clock(tapped.w)}: playing from there`);
+  }
   const sit = situationAt(trip, S);
   const screen = (trip.meta && trip.meta.screen) || [914, 411, 1];
   const browser = await chromium.launch();
@@ -261,25 +269,25 @@ async function replayMoment(trip, normalizeOsrm, opt, hms, server) {
   // One sheet with all the pictures, labelled with the trip's clock.
   const sheet = path.join(opt.out, `${stamp}.png`);
   execFileSync('python3', ['-I', path.join(__dirname, 'contact-sheet.py'), sheet, ...frames.flatMap((f) => [f.file, f.clock])]);
-  // The picture at the moment itself is kept (for Street View).
+  // The picture at the moment itself is kept (for the street photo).
   const mid = frames[Math.floor(frames.length / 2)];
   const appPic = path.join(opt.out, `${stamp}-app.png`);
   fs.copyFileSync(mid.file, appPic);
   for (const f of frames) fs.unlinkSync(f.file);
-  let streetview = null;
-  if (opt.streetview && mid.car) {
-    streetview = path.join(opt.out, `${stamp}-sv.png`);
+  let photo = null;
+  if (opt.photo && mid.car) {
+    photo = path.join(opt.out, `${stamp}-photo.png`);
     try {
-      const out = execFileSync('python3', ['-I', path.join(__dirname, 'streetview.py'),
+      const out = execFileSync('python3', ['-I', path.join(__dirname, 'street-photo.py'),
         '--lat', String(mid.car.lat), '--lon', String(mid.car.lon), '--heading', String(mid.heading),
-        '--camera', settings.camera || 'medium', '--app', appPic, '--label', hms, '--out', streetview]).toString().trim();
+        '--camera', settings.camera || 'medium', '--app', appPic, '--label', hms, '--out', photo]).toString().trim();
       console.log(`  ${out}`);
     } catch (err) {
-      console.log(`  Street View failed: ${String(err.stderr || err.message).trim()}`);
-      streetview = null;
+      console.log(`  Street photo failed: ${String(err.stderr || err.message).trim()}`);
+      photo = null;
     }
   }
-  return { sheet, frames, errors, streetview };
+  return { sheet, frames, errors, photo };
 }
 
 module.exports = { overpassFromOsmApi, routesFromTrip, fakeSensors };
@@ -287,7 +295,7 @@ module.exports = { overpassFromOsmApi, routesFromTrip, fakeSensors };
 if (require.main === module) (async () => {
   const opt = args(process.argv.slice(2));
   if (!opt.file) {
-    console.log('usage: NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at HH:MM:SS ...] [--before 45] [--span 6] [--step 0.5] [--out DIR]');
+    console.log('usage: NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at HH:MM:SS ...] [--before 45] [--span 6] [--step 0.5] [--out DIR] [--photo]');
     process.exit(1);
   }
   const { loadTrip, analyse } = await import('./trip-analyse.mjs');

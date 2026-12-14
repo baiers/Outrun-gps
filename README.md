@@ -121,7 +121,7 @@ js/utils.js          geo maths, formatting, storage, fetch with timeout
 assets/              icons, font (Press Start 2P, SIL OFL), the car sheet, demo route and its map data
 tests/               unit tests (node:test) and browser tests (Playwright)
 tools/               dev scripts: pack the car sheet, make icons, convert a demo route, build the demo map,
-                     and look at recorded drives (trip.mjs, trip-replay.cjs, streetview.py)
+                     and look at recorded drives (trip.mjs, trip-replay.cjs, street-photo.py)
 ```
 
 ### The car
@@ -150,12 +150,16 @@ A drive recorded with Settings → Optag ture and saved with Gem can be looked a
 
 ```sh
 node tools/trip.mjs report outrun-tur-2026-12-14-1530.json.gz          # what went wrong
-NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at 15:32:10 ...] [--streetview]
+NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at 15:32:10 ...] [--photo]
 ```
 
 * `report` finds problems without being told where: the phone's gyroscope is the truth for when the car really turned, so for each corner it says how many seconds later the car on screen and the GPS heading turned. Also GPS gaps and accuracy, how old positions were on arrival, stretches without map under the car (with the download errors), leaving the route and how long the new route took, slow frames, errors and warnings, and (an experiment) swerves that look like lane changes.
-* `trip-replay.cjs` plays the drive back through today's app in a headless browser: from 45 s before each moment (default: the problems the report finds) with the settings, route and GPS lead it had then, fed the recorded GPS readings and motion sensor at their recorded times, with real map data from the OpenStreetMap API (cached in the system temp folder). It saves a sheet of screenshots around each moment (`replay/HHMMSS.png`) and the app's state at each (`.json`).
-* `--streetview` puts the app's picture at the moment next to Google Street View from where the app's camera stood, looking the same way with the same lens (`tools/streetview.py`, Google Map Tiles API). The API key is added by the network of the environment it runs in (header `X-Goog-Api-Key` for `tile.googleapis.com`), never written in a file. The pictures are Google's: for looking at only, not for the repository, and never as a source for map edits.
+* `trip-replay.cjs` plays the drive back through today's app in a headless browser: from 45 s before each moment (default: the problems the report finds), or from when the driver started the route if that was later with the settings, route and GPS lead it had then, fed the recorded GPS readings and motion sensor at their recorded times, with real map data from the OpenStreetMap API (cached in the system temp folder). It saves a sheet of screenshots around each moment (`replay/HHMMSS.png`) and the app's state at each (`.json`).
+* `--photo` puts the app's picture at the moment next to a real street photo from where the app's camera stood, turned the same way with the same lens (`tools/street-photo.py`, also runs on its own with `--lat --lon --heading`). Only free sources:
+  * [Panoramax](https://panoramax.xyz) (`api.panoramax.xyz`): open street photos, no account and no key. 360° panoramas are turned to the app's view; a flat photo is used only when it points within 40° of the car's heading and no panorama is near. Coverage in Denmark is spotty: parts of Copenhagen, Aarhus and Odense, little elsewhere.
+  * [Mapillary](https://www.mapillary.com) (`graph.mapillary.com`): free and covers much more, but needs a free account and its client token. The token is added by the network of the environment the tool runs in (header `Authorization: Bearer`), never written in a file. Without it the tool says "Mapillary: ikke sat op" and uses Panoramax alone.
+
+  The tool takes the photo nearest the camera (newer wins a close call) and writes source, date, distance, photographer and licence under it. A panorama's direction comes from the photo's metadata, often from where the next photo was taken, so in a turn it can be 10 to 20° off. The photos are their photographers' (CC BY-SA 4.0): for looking at only, never in the repository.
 
 ### Tests
 
@@ -235,7 +239,7 @@ Verified here = by the automated tests in a headless Chromium. On device = needs
 
 New in 1.5:
 
-* Settings → Optag ture → Til before a drive (1.5.0). Afterwards Settings → Optagelse → Gem, and send me the file from Downloads. I find the problems in it myself, can play the drive back and compare it with Street View. Say if something felt wrong that the file may not show ("the road looked too narrow at the roundabout").
+* Settings → Optag ture → Til before a drive (1.5.0). Afterwards Settings → Optagelse → Gem, and send me the file from Downloads. I find the problems in it myself, can play the drive back and compare it with real street photos. Say if something felt wrong that the file may not show ("the road looked too narrow at the roundabout").
 * Turn lanes (1.5.0): before a junction where you have to be in a certain lane (a left turn lane, or the left lane where the right one only turns right), does the car move into it in good time, and back afterwards? Where the map has no turn lanes it stays right.
 
 New in 1.4:
