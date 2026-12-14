@@ -20,6 +20,7 @@
 
 import { WORLD } from '../config.js';
 import { haversine, log } from '../utils.js';
+import { trace } from '../recorder.js';
 import { makeProjection } from './mesh.js';
 import { RoadIndex } from './pose.js';
 import { RoutePath, buildRouteMesh } from './route.js';
@@ -213,16 +214,19 @@ export class WorldManager {
       this.gl.addTile(mesh);
       this.loaded.set(mesh.key, { lanes: mesh.lanes, centrelines: mesh.centrelines });
       this.roads.add(mesh.key, mesh.centrelines);
+      trace.add('tile', mesh.key);
       if (this.path && !this.path.matchLanes(mesh.lanes)) this.path.matchCentrelines(mesh.centrelines);
       // The tile is here: make sure it is not asked for again.
       this.wantSig = '';
     } else if (m.type === 'status') {
+      if (m.state !== this.state || m.waiting !== this.waiting) trace.add('wstat', m.state, m.waiting);
       this.state = m.state;
       this.waiting = m.waiting;
     } else if (m.type === 'prefetch') {
       this.prefetchLeft = m.left;
       this.prefetchTotal = m.total;
     } else if (m.type === 'net') {
+      trace.add('net', m.ms, m.ahead ? 1 : 0, m.error || '');
       // The last download for the map around the car (not the prefetch).
       if (!m.ahead || m.error) this.net = { ms: m.ms, error: m.error, ahead: m.ahead };
     }

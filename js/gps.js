@@ -20,6 +20,7 @@
 
 import { DEMO, GPS } from './config.js';
 import { bearing, clamp, createEmitter, haversine, lerp, log } from './utils.js';
+import { round, trace } from './recorder.js';
 
 /**
  * Cleans one raw GPS reading using the previous accepted fix.
@@ -86,6 +87,7 @@ export class GpsService {
   setStatus(status) {
     if (this.status === status) return;
     this.status = status;
+    trace.add('gps', status);
     this.emitter.emit('status', status);
   }
 
@@ -134,6 +136,8 @@ export class GpsService {
     // After a long gap the old fix says nothing about speed; start fresh.
     const prev = this.lastFix && raw.timestamp - this.lastFix.timestamp < 30000 ? this.lastFix : null;
     const fix = processFix(prev, raw);
+    trace.add('fix', round.r6(raw.lat), round.r6(raw.lon), round.r1(raw.accuracy), round.r2(raw.speed), round.r1(raw.heading),
+      Date.now() - raw.timestamp, fix ? 1 : 0);
     if (!fix) return;
     this.lastFix = fix;
     this.lastFixAt = Date.now();
@@ -142,6 +146,7 @@ export class GpsService {
   }
 
   onError(err) {
+    trace.add('gpserr', err && err.code, String((err && err.message) || ''));
     if (err && err.code === 1) {
       // PERMISSION_DENIED: nothing will work until the user changes it.
       log.warn('GPS permission denied');

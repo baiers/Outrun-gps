@@ -21,6 +21,7 @@
 import { API, NAV, ROAD } from './config.js';
 import { curvesFromBearings } from './road.js';
 import { isTurn } from './instructions.js';
+import { trace } from './recorder.js';
 import {
   approach,
   bearing,
@@ -61,7 +62,16 @@ export function buildRouteUrl(from, to, heading = null) {
  */
 export async function fetchRoute(from, to, { heading = null, signal } = {}) {
   await limiter.wait();
-  const json = await fetchJson(buildRouteUrl(from, to, heading), { timeoutMs: API.timeoutMs, signal });
+  const started = Date.now();
+  const where = { from: [from.lat, from.lon], to: [to.lat, to.lon], heading };
+  let json;
+  try {
+    json = await fetchJson(buildRouteUrl(from, to, heading), { timeoutMs: API.timeoutMs, signal });
+  } catch (err) {
+    trace.add('osrm', { ...where, ms: Date.now() - started, error: String(err && err.message) });
+    throw err;
+  }
+  trace.add('osrm', { ...where, ms: Date.now() - started, json });
   if (json.code !== 'Ok' || !json.routes || !json.routes.length) {
     const e = new Error(json.message || json.code || 'No route');
     e.kind = 'noroute';
@@ -108,7 +118,35 @@ export function normalizeOsrm(json) {
     geometry,
     nodes: routeNodes(r, geometry.length),
     steps,
+    lanes: routeLanes(r),
   };
+}
+
+/**
+ * The junctions where the lanes split up (OSM turn:lanes), in route order:
+ * [{ at: [lon, lat], from: [lon, lat] of the junction before, or null,
+ * valid: [1/0 per lane, left to right: does it go the route's way] }].
+ * Only junctions where some lanes go the route's way and some do not.
+ */
+function routeLanes(r) {
+  const out = [];
+  let prev = null;
+  for (const leg of r.legs) {
+    for (const s of leg.steps) {
+      for (const it of s.intersections || []) {
+        const lanes = it.lanes;
+        if (Array.isArray(lanes) && lanes.length >= 2 && lanes.some((l) => l.valid) && lanes.some((l) => !l.valid)) {
+          out.push({
+            at: [round6(it.location[0]), round6(it.location[1])],
+            from: prev ? [round6(prev[0]), round6(prev[1])] : null,
+            valid: lanes.map((l) => (l.valid ? 1 : 0)),
+          });
+        }
+        prev = it.location;
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -200,6 +238,34 @@ export function prepareRoute(route) {
   }
   const curves = curvesFromBearings(bearings);
 
+  // Turn lanes: how many lanes from the right the car should be in, and
+  // where (NAV.turnLaneBefore). The rightmost lane that goes the route's way.
+  const nearestAlong = (lonlat, start) => {
+    const loc = { lon: lonlat[0], lat: lonlat[1] };
+    let best = start;
+    let bestD = Infinity;
+    for (let i = start; i < n; i++) {
+      const d = haversine(loc, pts[i]);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+      if (d < 0.5) break;
+    }
+    return { i: best, d: bestD };
+  };
+  const laneTargets = [];
+  let laneFrom = 0;
+  for (const l of route.lanes || []) {
+    const at = nearestAlong(l.at, laneFrom);
+    if (at.d > 15) continue;
+    const before = l.from ? nearestAlong(l.from, laneFrom) : null;
+    const start = Math.max(before && before.i <= at.i && before.d < 15 ? cum[before.i] : 0, cum[at.i] - NAV.turnLaneBefore);
+    const k = l.valid.length - 1 - l.valid.lastIndexOf(1);
+    if (k > 0 && cum[at.i] > start) laneTargets.push({ from: start, to: cum[at.i], k, lanes: l.valid.length });
+    laneFrom = at.i;
+  }
+
   // Turn positions (for demo mode slowing down before turns).
   const turnAlong = [];
   for (let s = 1; s < steps.length; s++) if (isTurn(steps[s])) turnAlong.push(stepAlong[s]);
@@ -239,6 +305,23 @@ export function prepareRoute(route) {
     nextTurnAlong(along) {
       for (const t of turnAlong) if (t > along) return t;
       return Infinity;
+    },
+    laneTargets,
+    /**
+     * Lanes from the right the car should be in at `along` (0 = the
+     * rightmost), moving over gradually: NAV.turnLaneShift metres into the
+     * turn lane, NAV.turnLaneBack metres after the junction back again.
+     */
+    laneAt(along) {
+      let k = 0;
+      for (const t of laneTargets) {
+        if (along < t.from || along > t.to + NAV.turnLaneBack) continue;
+        const shift = Math.min(NAV.turnLaneShift, t.to - t.from);
+        const into = Math.min(1, (along - t.from) / shift);
+        const back = along > t.to ? 1 - (along - t.to) / NAV.turnLaneBack : 1;
+        k = Math.max(k, t.k * Math.min(into, back));
+      }
+      return k;
     },
   };
   return prepared;

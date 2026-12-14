@@ -2,7 +2,7 @@
 
 A turn-by-turn car navigator drawn as a 16-bit, Outrun-style racer, with a white Peugeot 405 seen from behind. The world around you is real: roads with their real shape, width and number of lanes, buildings at their real places and heights, and trees where OpenStreetMap has them, all in chunky low resolution pixels. The car keeps to the right-hand lane. It is a Progressive Web App (PWA): plain HTML, JavaScript, WebGL and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
 
-Version 1.4.4. Primary platform: Chrome on Android 10+, landscape.
+Version 1.5.0. Primary platform: Chrome on Android 10+, landscape.
 
 ## Install on your phone (Android, Chrome)
 
@@ -27,6 +27,7 @@ Open the URL in Chrome, Edge or Firefox. Desktop GPS is often missing or IP base
 * **Confirm:** shows the route on a neon map with distance and time. **Start navigation**.
 * **Driving:** top left shows the next manoeuvre, its distance and the street; it blinks under 50 m. Roundabouts show the exit number. Top right shows time left, distance left and arrival time. The route is shown as a thin stripe in your lane, a floating arrow over the next junction, or both (Settings → Rute).
 * **Tap anywhere** to show **Stop navigation** (and a gear button) for 5 seconds. **Long press** opens settings.
+* **REC** under the time left means the trip recorder is on (Settings → Optag ture).
 * If you leave the route, a new route is calculated automatically: about 2 seconds after you turn onto another road, or after 3 seconds more than 40 m from the route.
 * At the destination: **ANKOMMET**, a chequered finish line and confetti.
 * If you switch apps, take a call or Android closes the app, the trip resumes when you come back.
@@ -42,6 +43,7 @@ Settings → Demo → Til. A simulated car drives a recorded route in Odense (Ba
 * **Rute:** Streg (default, a thin stripe in your lane), Pil (a pixel arrow floating over the junction of the next turn, visible from about 350 m, pointing the way to turn) or Begge.
 * **Kantsten:** Rød/hvid (default, the curbs alternate red and white every 3 m like a race track) or Normal (plain grey curbs). Vaporwave keeps its neon curbs either way.
 * **Bilens sving:** GPS (default) or Telefonen. What turns the car on screen in a bend. With GPS it is how fast the heading turns, which lags a second or so behind the real car and wobbles with GPS noise when you drive without a route. With Telefonen it is the phone's gyroscope, which feels the car turn the moment you turn the wheel, however the phone sits in its holder (gravity tells the app which way is up). Only the car's turning follows the phone; the road, the camera and the navigation still follow the GPS. In a parked car turning the phone does nothing (no speed, no turn). If the phone has no gyroscope or refuses access, the app says so and the GPS turns the car. Not used in demo mode. On a route the gyroscope also puts the car in the corner on time (1.4.4): it knows the car has turned before the late GPS does, and the route says where the road has turned that far, so the road on screen catches up there. Each sharp corner (a city junction, not a long sweep) also teaches the app how many seconds late the phone's GPS is, so it shows the car that much further on everywhere, also on the straights and also with GPS. The app keeps that number for the next trip.
+* **Optag ture:** Fra (default) or Til. The trip recorder: while it is on, the app keeps on the phone everything it sees and does (GPS readings, the motion sensor, where it shows the car, the routes, map downloads, frame rate, warnings and errors), at most the last 6 hours. **Optagelse → Gem** saves the newest 3 hours as a file (`outrun-tur-DATE-TIME.json.gz`, about 1 MB per hour) in Downloads, to send to whoever looks into a problem; **Slet** deletes it. Nothing is sent anywhere by the recorder itself. The file holds every position of the drive, so only share it with someone you would tell where you drove.
 * Units (km or miles), frame rate (30 or 60 fps; 30 is the default to save battery and heat), FPS counter (1.4.4: with a line for test drives, see the checklist), demo mode, clear cache (search cache, map data and destination history). About shows version, credits and the OpenStreetMap attribution.
 
 ## Hosting
@@ -56,7 +58,7 @@ Change `VERSION` in `sw.js` and `APP_VERSION` in `js/config.js` to the same new 
 
 ## Data, privacy and the free services
 
-Everything is stored on the phone in `localStorage`: settings, the last 10 destinations, a 24 hour search cache and the active route. Nothing is sent anywhere except:
+Everything is stored on the phone in `localStorage`: settings, the last 10 destinations, a 24 hour search cache and the active route (and, with Optag ture on, the trip recording in IndexedDB). Nothing is sent anywhere except:
 
 | Service | What is sent | When |
 | --- | --- | --- |
@@ -72,7 +74,8 @@ Map data © OpenStreetMap contributors, ODbL. The attribution and a "fix the map
 
 * **Map data:** `js/world/worker.js` (a Web Worker, so the screen never stutters) downloads OpenStreetMap data in fixed tiles of 0.005° x 0.008° (about 550 x 500 m) from Overpass: the tiles along the route corridor (250 m each side, 2.5 km ahead) or within 650 m when you drive without a route. While navigating it also downloads the map for the next 50 km of the route in the background (at most 250 tiles, nearest first, one request every 3 seconds at most, always after the tiles the car needs right now) into the phone's cache only, so a tunnel or a stretch without coverage further on does not leave the world empty; the 50 km horizon moves on every 5 km driven. The map the car needs now always comes first (1.4.4): it is asked for two tiles at a time, so the free server answers sooner, and a background download that is under way is stopped for it and done later. The two also count their failures apart: when a busy server refuses the background download, it waits 30 seconds to 2 minutes, but the map around the car is asked for again after 5 seconds, from the other server. Only about 40 tiles are ever on the GPU. `js/world/osm.js` turns it into roads (class, lanes, lanes per direction, one way, width, layer), buildings (footprints with courtyards; height from `height`, else `building:levels` x 3 m, else a default by building type and footprint, which is what most Danish buildings get), areas (parks, water, woods, grass) and trees (mapped trees, plus sparse pixel trees inside woods and parks that have none mapped).
 * **3D:** `js/world/mesh.js` builds road surfaces, curbs, lane markings (centre line, dashed lane lines, edge lines on motorways), extruded buildings and tree billboards; `js/world/gl.js` draws them with WebGL at about 270 pixels tall and scales up with hard pixel edges. That is the 16-bit look and it is cheap to draw. If the frame rate drops below 28 fps for 3 seconds the resolution steps down to 0.75x, then 0.5x. The world is flat (no elevation data).
-* **Right lane:** OSRM returns the OSM node ids along the route, so each route segment is matched exactly to its OSM way and its lanes and width. The car drives in the centre of the rightmost lane in its direction (a two-lane street: 1.6 m right of the centre line; a one lane one-way street: the middle). Lane changes are eased over a second or two. Which real lane you are in cannot be known from phone GPS.
+* **Right lane:** OSRM returns the OSM node ids along the route, so each route segment is matched exactly to its OSM way and its lanes and width. The car drives in the centre of the rightmost lane in its direction (a two-lane street: 1.6 m right of the centre line; a one lane one-way street: the middle). Lane changes are eased over a second or two. Which real lane you are in cannot be known from phone GPS (its error is 3 to 10 m, a lane is 3 m wide).
+* **Turn lanes (1.5):** before a junction where only some lanes go the route's way (OSM `turn:lanes`, which OSRM passes on per junction), the car moves into the rightmost lane that does: a left turn lane before a left turn, or the left lane where the right one only turns right. It moves over in 30 m, at most 150 m before the junction and never before the junction before it, and back to the right 20 m after it; the route stripe does the same. Only where the map says how many lanes go the route's way, so the car never ends up on the other side of the road; where the map has no turn lanes it stays right.
 * **Camera and car:** a chase camera follows the car (Lav, Mellem, Høj, Arkade). The car is a sheet of 42 pixel art frames of the 405 round it (every 5 degrees up to 30 degrees from straight behind, every 10 beyond), rendered from a 3D model (see "The car" below), so it looks the same from every angle. It is sized from the 3D projection of a 1.72 m wide 405, so it matches the world, scaled by whole pixels so it stays crisp, and the picture is shifted so the car stands at the bottom of the screen. The frames are rendered from just 5° above, low behind the car like the arcade racers draw their cars, while the cameras look at the road from higher up (Arkade about 9°, Lav 17°, Mellem 22°). Arkade (camera 2.0 m up, 8 m behind, 44° lens, car at the very bottom edge) is tuned so the horizon, car size and road strip match frames measured from the arcade original; because a 405 is taller for its width than an arcade sports car, the car there is capped at a quarter of the screen height (`carMaxHeight`), a little smaller than its lane, so the road stays visible above its roof.
 * **Arcade feel (1.3, 1.4):** `js/carmotion.js` turns speed and the rate of turning into sprite frames: in a bend the car yaws against the camera in steps of 5°, up to 30° in a city corner, so you see its side (the right side in a right turn), the body sinks a pixel over bumps while its shadow stays on the road, the car swings a little to the outside of the bend (harder in a tight city corner than in a long motorway sweep), the tail lights light up and glow on the paint round them when you slow down hard, and in a hard corner above about 16 km/h the rear tyres kick up puffs of dust. On a route the app knows where the road turns, so the car throws itself into a corner 0.4 s before it gets there and drifts round it, instead of reacting once it has turned. Roads and curbs carry their distance along the road to the GPU, so the asphalt gets alternating light and dark bands and the curbs alternate colours (red and white by day and at sunset) every 3 m. Both are fixed to the road, so they rush towards you like in the arcade racers, and fade out in the distance where they would only flicker. The HUD floats over the scene without boxes (black outlined text) with a segment speed bar, and the sky has pixel clouds and a band of distant hills at fixed compass directions.
 * **Realtime sky:** `js/sun.js` computes the sun's elevation and compass direction from the clock and your position (NOAA formulas, accurate to a fraction of a degree) and blends the palettes; `js/sky.js` draws the sky and sun on a canvas behind the 3D world.
@@ -105,6 +108,7 @@ js/sprites.js        pixel icons (arrows, gear) and roadside objects as text
 js/carsprite.js      the car: draws a frame of the car sheet, brake lights, dust
 js/carmotion.js      bumps, turn frames and sliding in corners
 js/motionsensor.js   the phone's gyroscope as the source of the car's turning
+js/recorder.js       the trip recorder (Settings → Optag ture)
 js/cornersync.js     the car into the corner on time, and how late the GPS is
 js/hud.js            turn instruction, ETA, speedometer and speed bar, badges
 js/screens.js        splash, permission, search, confirm map, settings, dialogs
@@ -116,7 +120,8 @@ js/wakelock.js       keeps the screen on while driving
 js/utils.js          geo maths, formatting, storage, fetch with timeout
 assets/              icons, font (Press Start 2P, SIL OFL), the car sheet, demo route and its map data
 tests/               unit tests (node:test) and browser tests (Playwright)
-tools/               dev scripts: pack the car sheet, make icons, convert a demo route, build the demo map
+tools/               dev scripts: pack the car sheet, make icons, convert a demo route, build the demo map,
+                     and look at recorded drives (trip.mjs, trip-replay.cjs, streetview.py)
 ```
 
 ### The car
@@ -138,6 +143,19 @@ python3 -m http.server 8080          # then open http://localhost:8080
 URL switches: `?nosw` skips the service worker (no stale cache while editing), `?debug` enables info logging and exposes `window.__outrun`, `?clock=2026-06-21T21:30` runs the realtime sky from that time.
 
 `tests/e2e/preview/world.html` renders the demo map without the app (query `along`, `theme`, `cam`), handy when changing the 3D code.
+
+### Looking at a recorded drive
+
+A drive recorded with Settings → Optag ture and saved with Gem can be looked at here:
+
+```sh
+node tools/trip.mjs report outrun-tur-2026-12-14-1530.json.gz          # what went wrong
+NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at 15:32:10 ...] [--streetview]
+```
+
+* `report` finds problems without being told where: the phone's gyroscope is the truth for when the car really turned, so for each corner it says how many seconds later the car on screen and the GPS heading turned. Also GPS gaps and accuracy, how old positions were on arrival, stretches without map under the car (with the download errors), leaving the route and how long the new route took, slow frames, errors and warnings, and (an experiment) swerves that look like lane changes.
+* `trip-replay.cjs` plays the drive back through today's app in a headless browser: from 45 s before each moment (default: the problems the report finds) with the settings, route and GPS lead it had then, fed the recorded GPS readings and motion sensor at their recorded times, with real map data from the OpenStreetMap API (cached in the system temp folder). It saves a sheet of screenshots around each moment (`replay/HHMMSS.png`) and the app's state at each (`.json`).
+* `--streetview` puts the app's picture at the moment next to Google Street View from where the app's camera stood, looking the same way with the same lens (`tools/streetview.py`, Google Map Tiles API). The API key is added by the network of the environment it runs in (header `X-Goog-Api-Key` for `tile.googleapis.com`), never written in a file. The pictures are Google's: for looking at only, not for the repository, and never as a source for map edits.
 
 ### Tests
 
@@ -161,6 +179,7 @@ The browser tests need Playwright with Chromium installed globally (it is not a 
 | `sensor` | Bilens sving: Telefonen: refused access falls back to GPS with a notice, a browser without a gyroscope gets a notice, a played gyroscope turns the car right, left and straight, a silent one hands back to the GPS |
 | `cornersync` | GPS 1.5 s late, gyroscope on time, two sharp corners: the lead is learnt and kept, and in the second corner the car on screen is within a few metres of the real one (15 m behind on GPS alone) |
 | `mapslow` | a map server that takes 8 s: the map where the car is now does not wait behind the background download (which is stopped and goes on later), and the diagnostics line knows the download time |
+| `record` | Optag ture: REC badge, a drive is recorded (GPS, motion sensor at 10 Hz, state at 4 Hz, route answer, navigation, map tiles), Gem saves a gzip file in the right format, Slet empties it |
 | `mapfail` | the map server keeps failing: INGEN KORTDATA, the trip goes on |
 | `nogl` | no WebGL: the classic road takes over |
 | `soak.cjs` | 30 min trip with the CPU slowed 4x: frame rate, memory growth, no errors |
@@ -213,6 +232,11 @@ Verified here = by the automated tests in a headless Chromium. On device = needs
 | 20 | No sound, no audio APIs | verified here (unit test scans the code) |
 
 ### Test drive checklist (on your phone)
+
+New in 1.5:
+
+* Settings → Optag ture → Til before a drive (1.5.0). Afterwards Settings → Optagelse → Gem, and send me the file from Downloads. I find the problems in it myself, can play the drive back and compare it with Street View. Say if something felt wrong that the file may not show ("the road looked too narrow at the roundabout").
+* Turn lanes (1.5.0): before a junction where you have to be in a certain lane (a left turn lane, or the left lane where the right one only turns right), does the car move into it in good time, and back afterwards? Where the map has no turn lanes it stays right.
 
 New in 1.4:
 

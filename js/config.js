@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.4.4';
+export const APP_VERSION = '1.5.0';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -93,6 +93,12 @@ export const NAV = {
   // shows the car that much further on: the lead, learnt a share at a time,
   // at most leadMax seconds, kept on the phone for the next trip.
   leadMax: 2,              // seconds
+  // Turn lanes (the route's lane data from OSM turn:lanes): the car moves
+  // into a lane that goes the route's way at most this far before the
+  // junction, and never before the junction before it.
+  turnLaneBefore: 150,     // metres
+  turnLaneShift: 30,       // metres to move over into it
+  turnLaneBack: 20,        // metres after the junction to move back to the right
   leadLearn: 0.6,          // share of each corner's measurement taken on
   leadLearnSpeed: 5,       // m/s, learn only at a steady speed: slower, the GPS
                            // speed still lags a car pulling away and the
@@ -322,6 +328,17 @@ export const MOTION_SENSOR = {
 // ---------------------------------------------------------------------------
 // Default user settings (stored in localStorage under outrun.settings)
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Trip recorder (recorder.js, Settings → Optag ture).
+// ---------------------------------------------------------------------------
+export const RECORDER = {
+  chunkMs: 10000,          // written to the phone this often
+  keepChunks: 2160,        // 6 hours of chunks, the oldest go first
+  exportMs: 3 * 3600000,   // "Gem optagelse" saves the newest 3 hours
+  motionMs: 100,           // motion sensor averaged over this (10 Hz)
+  stateMs: 250,            // the app's own state this often (4 Hz)
+};
+
 export const DEFAULT_SETTINGS = {
   theme: 'realtime', // 'realtime' | 'sunset' | 'midnight' | 'vaporwave'
   units: 'metric',   // 'metric' | 'imperial'
@@ -332,6 +349,7 @@ export const DEFAULT_SETTINGS = {
   routeStyle: 'line', // 'line' (stripe in your lane) | 'arrow' (arrow over the next turn) | 'both'
   curbs: 'arcade',   // 'arcade' (red and white bands) | 'plain' (grey curb stones)
   turnSource: 'gps', // what turns the car: 'gps' (the heading) | 'phone' (its motion sensor)
+  record: false,     // the trip recorder (recorder.js)
 };
 
 // ---------------------------------------------------------------------------

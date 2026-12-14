@@ -457,7 +457,8 @@ export function area(out, a, proj, ox, oy, mat) {
  * Builds all meshes of one tile. Returns
  * { key, origin: [x, y], areas, paths, roads (4 floats a vertex), markings,
  *   buildings, trees,
- *   lanes: [nodeA, nodeB, width, laneWidth, ...] (plain array),
+ *   lanes: [nodeA, nodeB, width, laneWidth, lanes A to B, lanes B to A, ...]
+ *          (plain array; lane counts 0 when unknown),
  *   centrelines: [x0, y0, x1, y1, width, laneWidth, ...] car roads in world metres }
  * All but `lanes` are Float32Arrays.
  */
@@ -497,7 +498,7 @@ export function buildTileMesh(tile, ty, tx, proj) {
     if (!layers.has(r.y)) layers.set(r.y, []);
     layers.get(r.y).push({ r, xs, ys, normals, cum });
     for (let i = 0; i < r.n.length - 1; i++) {
-      lanes.push(r.n[i], r.n[i + 1], r.w, r.lw || r.w);
+      lanes.push(r.n[i], r.n[i + 1], r.w, r.lw || r.w, r.fw || 0, r.bw || 0);
       centrelines.pushN(xs[i] + ox, ys[i] + oy, xs[i + 1] + ox, ys[i + 1] + oy, r.w, r.lw || r.w);
     }
   }

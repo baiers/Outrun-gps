@@ -493,6 +493,7 @@ const scenarios = {
       await page.click('#hud-gear');
       await waitForState(page, 'SETTINGS');
       await page.click('#set-turns button[data-value="phone"]');
+      if (process.env.TRIP_OUT) await page.click('#set-record button[data-value="true"]'); // a trip for tools/trip.mjs
       await page.click('#btn-settings-back');
       await waitForState(page, 'HOME');
       assert(await page.evaluate(() => window.__outrun.settings.turnSource === 'phone'), 'gyroscope turns the car');
@@ -535,6 +536,13 @@ const scenarios = {
       assert(Math.min(...behind.map((b) => b.gap)) > -6, 'never far ahead of the real car');
       assert(await appState(page) === 'NAVIGATING', 'still on the route');
       assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+      if (process.env.TRIP_OUT) {
+        const file = await page.evaluate(async () => {
+          const { blob } = await window.__outrun.recorder.file();
+          return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        });
+        require('fs').writeFileSync(process.env.TRIP_OUT, Buffer.from(file));
+      }
     } finally {
       driving = false;
       await page.evaluate(() => clearInterval(window.__gyro)).catch(() => {});
@@ -614,6 +622,82 @@ const scenarios = {
       const unexpected = t.errors.filter((e) => !e.includes('status of 504'));
       assert(unexpected.length === 0, `no page errors: ${unexpected.join(' | ')}`);
     } finally {
+      await t.close();
+    }
+  },
+
+  /**
+   * The trip recorder: on in the settings, a short drive with a gyroscope,
+   * "Gem" saves a gzip file with the GPS, the sensor, the app's state, the
+   * route and the map downloads. Kept at $TRIP_OUT for tools/trip.cjs.
+   */
+  async record() {
+    const pts = routePoints('short', 12);
+    const t = await openApp({ demo: false, geolocation: pts[0] });
+    const { page, context } = t;
+    let driving = true;
+    try {
+      await waitForState(page, 'HOME');
+      await page.click('#hud-gear');
+      await waitForState(page, 'SETTINGS');
+      await page.waitForFunction(() => /Intet optaget/.test(document.getElementById('record-amount').textContent));
+      assert(await page.isDisabled('#btn-record-save'), 'nothing to save yet');
+      await page.click('#set-record button[data-value="true"]');
+      await page.click('#btn-settings-back');
+      await waitForState(page, 'HOME');
+      assert((await page.textContent('#hud-badges')).includes('REC'), 'REC shows while recording');
+      await page.evaluate(() => {
+        window.__gyro = setInterval(() => window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+          accelerationIncludingGravity: { x: 9.81, y: 0.2, z: 0.1 },
+          rotationRate: { alpha: 0, beta: -5, gamma: 0 },
+          interval: 16,
+        })), 16);
+      });
+      await startTrip(page, 'Fruens Bøge');
+      for (let i = 1; i <= 25; i++) {
+        await context.setGeolocation({ latitude: pts[i].lat, longitude: pts[i].lon, accuracy: 6 });
+        await sleep(1000);
+      }
+      driving = false;
+      await page.evaluate(() => clearInterval(window.__gyro));
+      await page.mouse.click(450, 250); // a tap shows the trip's buttons
+      await page.click('#btn-nav-settings');
+      await waitForState(page, 'SETTINGS');
+      await page.waitForFunction(() => !document.getElementById('btn-record-save').disabled, null, { timeout: 5000 });
+      const amount = await page.textContent('#record-amount');
+      assert(/min/.test(amount), `recorded amount shown (${amount})`);
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-record-save')]);
+      const name = download.suggestedFilename();
+      assert(/^outrun-tur-\d{4}-\d\d-\d\d-\d{4}\.json\.gz$/.test(name), `file name ${name}`);
+      const path = require('path');
+      const fs = require('fs');
+      const out = process.env.TRIP_OUT || path.join(require('os').tmpdir(), name);
+      await download.saveAs(out);
+      const trip = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(out)).toString());
+      assert(trip.format === 'outrun-trip' && trip.v === 1, 'format');
+      const events = trip.sessions.flatMap((s) => s.events);
+      const count = (type) => events.filter((e) => e[1] === type).length;
+      const counts = Object.fromEntries(['meta', 'fix', 'mo', 'st', 'osrm', 'nav', 'state', 'tile', 'net', 'set'].map((k) => [k, count(k)]));
+      console.log(`    ${name}: ${(fs.statSync(out).size / 1024).toFixed(0)} kB, ${JSON.stringify(counts)}`);
+      assert(counts.meta >= 1 && events.find((e) => e[1] === 'meta')[2].app, 'meta with version');
+      assert(counts.fix >= 20, 'GPS readings');
+      assert(counts.mo > 150, 'motion sensor at about 10 Hz');
+      assert(counts.st > 80, 'app state at about 4 Hz');
+      assert(counts.osrm === 1 && events.find((e) => e[1] === 'osrm')[2].json.routes, 'the route answer');
+      assert(events.some((e) => e[1] === 'nav' && e[2] === 'start' && e[3].destination), 'navigation start with the destination');
+      assert(counts.tile > 0, 'map tiles');
+      const st = events.filter((e) => e[1] === 'st' && e[3] != null).pop();
+      assert(st && st[3] > 100, `the car's place on the route (${st && st[3]})`);
+      // Off: no badge, nothing more recorded; Slet empties it.
+      await page.click('#set-record button[data-value="false"]');
+      await page.click('#btn-record-clear');
+      await page.waitForFunction(() => /Intet optaget/.test(document.getElementById('record-amount').textContent), null, { timeout: 5000 });
+      await page.click('#btn-settings-back');
+      await waitForState(page, 'NAVIGATING');
+      assert(!(await page.textContent('#hud-badges')).includes('REC'), 'no REC when off');
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+    } finally {
+      driving = false;
       await t.close();
     }
   },

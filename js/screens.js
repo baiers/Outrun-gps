@@ -55,6 +55,8 @@ export class Screens {
     click('btn-confirm-back', () => h.onConfirmBack());
     click('btn-settings-back', () => h.onSettingsBack());
     click('btn-clear-cache', () => h.onClearCache());
+    click('btn-record-save', () => h.onRecordSave());
+    click('btn-record-clear', () => h.onRecordClear());
     click('btn-stop-yes', () => h.onStopYes());
     click('btn-stop-no', () => h.onStopNo());
     click('btn-arrived-ok', () => h.onArrivedOk());
@@ -85,6 +87,7 @@ export class Screens {
     seg('set-fps', 'fps', Number);
     seg('set-showfps', 'showFps', (v) => v === 'true');
     seg('set-demo', 'demo', (v) => v === 'true');
+    seg('set-record', 'record', (v) => v === 'true');
 
     // Theme buttons with a colour swatch each.
     $('set-theme').replaceChildren(
@@ -288,6 +291,14 @@ export class Screens {
   // Settings
   // -------------------------------------------------------------------------
 
+  /** How much the trip recorder holds (ms); none hides Gem and Slet. */
+  showRecorded(ms) {
+    const minutes = Math.round(ms / 60000);
+    $('record-amount').textContent = ms > 0 ? (minutes >= 60 ? `${Math.floor(minutes / 60)} t ${minutes % 60} min` : `${Math.max(1, minutes)} min`) : 'Intet optaget';
+    $('btn-record-save').disabled = !(ms > 0);
+    $('btn-record-clear').disabled = !(ms > 0);
+  }
+
   renderSettings(settings) {
     const mark = (id, value) => {
       for (const b of $(id).querySelectorAll('button[data-value]')) {
@@ -303,6 +314,7 @@ export class Screens {
     mark('set-fps', settings.fps);
     mark('set-showfps', settings.showFps);
     mark('set-demo', settings.demo);
+    mark('set-record', settings.record);
     const about = $('about');
     about.replaceChildren();
     const lines = [

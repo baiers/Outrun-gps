@@ -2,8 +2,8 @@
 // and the car pose. Run with: node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WORLD } from '../js/config.js';
-import { prepareRoute } from '../js/routing.js';
+import { NAV, WORLD } from '../js/config.js';
+import { normalizeOsrm, prepareRoute } from '../js/routing.js';
 import {
   tileKey, parseKey, tileOf, tileBounds, tileBoundsMicro, tilesAround, tilesAlongRoute,
 } from '../js/world/tiles.js';
@@ -358,7 +358,7 @@ test('RoutePath matches OSM ways by node pairs and keeps right', () => {
   const path = new RoutePath(prepared, proj);
   // Pretend the first three segments are on a 4-lane road.
   const n = prepared.nodes;
-  const lanes = [n[1], n[0], 13, 3.25, n[1], n[2], 13, 3.25, n[2], n[3], 13, 3.25, 1, 2, 99, 9];
+  const lanes = [n[1], n[0], 13, 3.25, 2, 2, n[1], n[2], 13, 3.25, 2, 2, n[2], n[3], 13, 3.25, 2, 2, 1, 2, 99, 9, 0, 0];
   assert.equal(path.matchLanes(lanes), true);
   assert.equal(path.matched, 3);
   assert.equal(path.matchLanes(lanes), false, 'nothing new the second time');
@@ -375,6 +375,57 @@ test('RoutePath matches OSM ways by node pairs and keeps right', () => {
   assert.equal(mesh.roads.length % 12, 0);
   const along = mesh.roads.filter((x, i) => i % 4 === 3);
   near(Math.max(...along), path.length, 0.5, 'route road ends at the route length');
+});
+
+test('turn lanes: the car moves into a lane that goes the route\'s way', () => {
+  const route = readJson('assets/demo-route.json');
+  // Before the third manoeuvre only the left of three lanes goes the route's way.
+  const at = route.steps[2].location;
+  const prepared = prepareRoute({ ...route, lanes: [{ at, from: route.steps[1].location, valid: [1, 0, 0] }] });
+  assert.equal(prepared.laneTargets.length, 1);
+  const t = prepared.laneTargets[0];
+  assert.equal(t.k, 2, 'two lanes from the right');
+  near(t.to, prepared.stepAlong[2], 0.5, 'up to the junction');
+  assert.ok(t.to - t.from <= NAV.turnLaneBefore + 1e-6 && t.from >= prepared.stepAlong[1] - 1e-6, 'not before the junction before');
+  const mid = (t.from + t.to) / 2;
+  assert.equal(prepared.laneAt(mid), 2);
+  assert.equal(prepared.laneAt(t.to + NAV.turnLaneBack + 1), 0, 'after the junction: right again');
+  near(prepared.laneAt(t.from + NAV.turnLaneShift / 2), 1, 1e-6, 'moving over');
+
+  const proj = makeProjection(prepared.pts[0].lat, prepared.pts[0].lon);
+  const n = prepared.nodes;
+  const road = (w, fw, bw) => {
+    const path = new RoutePath(prepared, proj);
+    const lanes = [];
+    for (let i = 0; i < n.length - 1; i++) lanes.push(n[i], n[i + 1], w, 3.25, fw, bw);
+    path.matchLanes(lanes);
+    return path;
+  };
+  // A one way street with three lanes: the leftmost.
+  near(road(9.75, 3, 0).laneOffsetAt(mid), -3.25, 1e-6, 'left lane of a one way street');
+  near(road(9.75, 3, 0).laneOffsetAt(t.to + NAV.turnLaneBack + 1), 3.25, 1e-6, 'rightmost again after the junction');
+  // Two lanes this way and one back: the left of our two, on the centre line.
+  near(road(9.75, 2, 1).laneOffsetAt(mid), 0, 1e-6, 'left of our two lanes');
+  // The route drives the way against its node order: the backward count counts.
+  const back = new RoutePath(prepared, proj);
+  const rev = [];
+  for (let i = 0; i < n.length - 1; i++) rev.push(n[i + 1], n[i], 9.75, 3.25, 0, 3);
+  back.matchLanes(rev);
+  near(back.laneOffsetAt(mid), -3.25, 1e-6, 'lanes counted in the route\'s direction');
+  // Lanes this way unknown, or just one: stay right, never across the road.
+  near(road(9.75, 0, 0).laneOffsetAt(mid), 3.25, 1e-6, 'unknown: rightmost');
+  near(road(6.5, 1, 1).laneOffsetAt(mid), 1.625, 1e-6, 'one lane: rightmost');
+});
+
+test('the route keeps OSRM\'s lane data', () => {
+  const route = normalizeOsrm(readJson('tests/fixtures/osrm-long.json'));
+  assert.ok(route.lanes.length > 0);
+  for (const l of route.lanes) {
+    assert.ok(l.valid.length >= 2 && l.valid.includes(1) && l.valid.includes(0));
+    assert.equal(l.at.length, 2);
+  }
+  const prepared = prepareRoute(route);
+  for (const t of prepared.laneTargets) assert.ok(t.k >= 1 && t.k < t.lanes && t.from < t.to);
 });
 
 test('RoutePath falls back to geometry when there are no node ids', () => {
@@ -405,7 +456,7 @@ test('CarPose keeps right of the route and eases lane changes', () => {
   // The road turns out to be one lane: the car moves over gradually.
   const n = prepared.nodes;
   const lanes = [];
-  for (let i = 0; i < n.length - 1; i++) lanes.push(n[i], n[i + 1], 3.25, 3.25);
+  for (let i = 0; i < n.length - 1; i++) lanes.push(n[i], n[i + 1], 3.25, 3.25, 1, 0);
   path.matchLanes(lanes);
   const before = pose.offset;
   pose.onRoute(path, 41, 0.1);

@@ -229,4 +229,4 @@ function assert(cond, message) {
 }
 
 module.exports = {
-  syntheticCity, openApp, appState, waitForState, startTrip, routePoints, assert };
+  startServer, syntheticCity, openApp, appState, waitForState, startTrip, routePoints, assert };

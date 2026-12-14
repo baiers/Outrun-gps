@@ -92,6 +92,7 @@ export function sanitizeSettings(raw) {
   if (!['line', 'arrow', 'both'].includes(s.routeStyle)) s.routeStyle = DEFAULT_SETTINGS.routeStyle;
   if (!['arcade', 'plain'].includes(s.curbs)) s.curbs = DEFAULT_SETTINGS.curbs;
   if (!['gps', 'phone'].includes(s.turnSource)) s.turnSource = DEFAULT_SETTINGS.turnSource;
+  if (typeof s.record !== 'boolean') s.record = DEFAULT_SETTINGS.record;
   // Drop unknown keys so old versions do not leave junk behind.
   return Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((k) => [k, s[k]]));
 }

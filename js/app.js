@@ -21,13 +21,14 @@
  * the same three modes.)
  */
 
-import { ARROW, DEMO, GPS, NAV, ROAD, THEMES } from './config.js';
+import { ARROW, DEMO, GPS, NAV, RECORDER, ROAD, THEMES } from './config.js';
 import { Renderer } from './renderer.js';
 import { WorldManager } from './world/world.js';
 import { CarPose, forwardOf } from './world/pose.js';
 import { CarMotion } from './carmotion.js';
 import { MotionSensor } from './motionsensor.js';
 import { CornerSync } from './cornersync.js';
+import { Recorder, round, saveFile, trace } from './recorder.js';
 import { Hud } from './hud.js';
 import { Screens } from './screens.js';
 import { STATES, createStateMachine, createStore, sanitizeSettings } from './state.js';
@@ -65,6 +66,7 @@ const pose = new CarPose();
 const carMotion = new CarMotion();
 const motionSensor = new MotionSensor();
 const cornerSync = new CornerSync();
+const recorder = new Recorder();
 const hud = new Hud();
 const wakeLock = new WakeLock();
 const geocoder = createGeocoder(store.storage);
@@ -77,6 +79,7 @@ const app = {
   gpsStatus: 'off',
   fix: null, // last accepted GPS fix
   fixAge: null, // seconds from measuring it to receiving it (diagnostics)
+  recordedAt: 0, // performance.now() of the last recorded state
   fixAt: 0, // performance.now() of that fix
   online: navigator.onLine,
   permission: 'unknown',
@@ -156,6 +159,13 @@ const screens = new Screens({
   },
   onConfirmBack: () => machine.go(STATES.SEARCH),
   onSettingChange: (key, value) => changeSetting(key, value),
+  onRecordSave: () => saveRecording(),
+  onRecordClear: () => {
+    recorder.clear().then(() => {
+      screens.toast('Optagelsen er slettet');
+      showRecorded();
+    }, () => screens.toast('Kunne ikke slette optagelsen'));
+  },
   onClearCache: () => {
     store.clearCaches();
     if (world) world.clearCache();
@@ -229,8 +239,63 @@ function syncCorner(dt, now, along) {
   if (sync.learn) {
     const lead = app.smoother.learnLead(sync.target, now);
     store.saveGpsLead(lead);
+    trace.add('corner', round.r1(along), round.r1(sync.target), round.r2(lead));
     log.info(`Corner: the car was ${(sync.target - along).toFixed(1)} m further on; GPS lead now ${lead.toFixed(2)} s`);
   }
+}
+
+// ===========================================================================
+// Trip recorder (recorder.js)
+// ===========================================================================
+
+/** Starts or stops the recorder to match the setting. */
+function updateRecorder() {
+  if (settings.record && !recorder.on) {
+    recorder.start({
+      ua: navigator.userAgent,
+      screen: [window.innerWidth, window.innerHeight, window.devicePixelRatio],
+      tz: new Date().getTimezoneOffset(),
+      settings,
+      gpsLead: app.smoother.lead,
+      wall: new Date().toISOString(),
+    });
+  } else if (!settings.record && recorder.on) {
+    recorder.stop();
+  }
+}
+
+/**
+ * The app's own state, RECORDER.stateMs apart: screen, metres along the
+ * route the car is shown at, its speed, the GPS lead, off route, the car
+ * on screen (lat, lon, heading, turn frame, lean), the gyroscope's turn rate
+ * when it turns the car, frame rate, and the map (tiles waiting, tiles on
+ * the GPU, map under the car 1/0).
+ */
+function recordState(state, position, speed, motion, sensorYaw, onRoute) {
+  const ll = world && world.proj && pose.ready ? world.proj.toLatLon(pose.x, pose.y) : null;
+  recorder.add('st', state, onRoute ? round.r1(position) : null, round.r1(speed), round.r2(app.smoother.lead),
+    app.nav && app.nav.offRoute ? 1 : 0,
+    ll ? round.r6(ll.lat) : null, ll ? round.r6(ll.lon) : null, pose.ready ? Math.round(pose.heading) : null,
+    motion.turn, motion.slide, round.r2(sensorYaw), Math.round(app.fps || 0),
+    world ? world.waiting || 0 : null, world ? world.loaded.size : null,
+    world && ll ? (world.hasTileAt(ll.lat, ll.lon) ? 1 : 0) : null);
+}
+
+/** "Gem optagelse": the newest hours as a file in Downloads. */
+async function saveRecording() {
+  try {
+    const file = await recorder.file();
+    saveFile(file);
+    screens.toast(`Gemt som ${file.name} (${Math.max(1, Math.round(file.blob.size / 1024))} kB)`, 5000);
+  } catch (err) {
+    log.warn('could not save recording', err);
+    screens.toast('Kunne ikke gemme optagelsen');
+  }
+}
+
+/** Shows how much is recorded on the settings screen. */
+function showRecorded() {
+  recorder.summary().then(({ ms }) => screens.showRecorded(ms), () => screens.showRecorded(0));
 }
 
 /** Where we are, for the realtime sky: GPS, else the car in the world, else the demo start. */
@@ -244,6 +309,12 @@ function changeSetting(key, value) {
   const before = settings;
   settings = sanitizeSettings({ ...settings, [key]: value });
   store.saveSettings(settings);
+  trace.add('set', key, settings[key]);
+  if (settings.record !== before.record) {
+    updateRecorder();
+    // iOS gives the motion sensor only after asking, from a tap (this one).
+    if (settings.record) MotionSensor.requestPermission();
+  }
   if (settings.theme !== before.theme) applyTheme(settings.theme);
   if (settings.demo !== before.demo) switchGpsSource();
   if (settings.camera !== before.camera) renderer.setCamera(settings.camera);
@@ -485,10 +556,13 @@ function startNavigation(prepared, destination, { resumed = false } = {}) {
   else if (app.fix) navOnFix(app.fix, performance.now());
   if (!store.saveActiveRoute(prepared.route, destination)) log.warn('could not save active route');
   if (!resumed) store.addToHistory(destination);
+  // A resumed trip has no route answer in this session's recording: keep the route.
+  trace.add('nav', 'start', { destination, resumed, length: Math.round(prepared.length), route: resumed ? prepared.route : undefined });
   machine.go(STATES.NAVIGATING);
 }
 
 function stopNavigation({ keepRoute = false } = {}) {
+  if (app.nav) trace.add('nav', 'stop', { along: round.r1(app.smoother.position) });
   app.nav = null;
   app.smoother.detach();
   store.clearActiveRoute();
@@ -513,7 +587,15 @@ function navOnFix(fix, now) {
   nav.offRoute =
     (nav.offSince > 0 && Date.now() - nav.offSince > NAV.offRouteTimeMs) ||
     (nav.awaySince > 0 && Date.now() - nav.awaySince > NAV.offRouteFastMs);
-  if (nav.offRoute && !wasOff) app.smoother.detach();
+  if (nav.offRoute && !wasOff) {
+    app.smoother.detach();
+    trace.add('off', {
+      fast: nav.awaySince > 0 && Date.now() - nav.awaySince > NAV.offRouteFastMs,
+      distance: round.r1(offDistance),
+      angle: heading != null && routeBearing != null ? Math.round(wrapDeg(heading - routeBearing)) : null,
+      along: round.r1(along),
+    });
+  }
   app.smoother.onFix(nav.offRoute ? null : along, fix.speed, now);
 
   // Arrived when we reach the end of the route. The searched place itself
@@ -558,9 +640,11 @@ async function maybeReroute(fix) {
     if (world) world.setRoute(prepared);
     if (app.fix) navOnFix(app.fix, performance.now());
     store.saveActiveRoute(route, nav.destination);
+    trace.add('nav', 'reroute', { length: Math.round(prepared.length) });
     screens.toast('Ny rute beregnet');
   } catch (err) {
     nav.failures++;
+    trace.add('nav', 'reroute-failed', { error: String(err.kind || err.message) });
     log.warn('reroute failed', err.kind || err.message);
   } finally {
     nav.rerouting = false;
@@ -568,6 +652,7 @@ async function maybeReroute(fix) {
 }
 
 function arrive() {
+  trace.add('nav', 'arrive', {});
   const dest = app.nav ? app.nav.destination : null;
   const goal = app.nav ? app.nav.goalSegment : -1;
   stopNavigation({ keepRoute: true });
@@ -579,7 +664,8 @@ function arrive() {
 // State changes: what to show
 // ===========================================================================
 
-machine.on('change', ({ to, data }) => {
+machine.on('change', ({ from, to, data }) => {
+  trace.add('state', from, to);
   store.saveLastState(to);
   hud.setVisible(to !== STATES.BOOT && to !== STATES.ERROR && to !== STATES.PERMISSIONS);
   switch (to) {
@@ -607,6 +693,7 @@ machine.on('change', ({ to, data }) => {
     case STATES.SETTINGS:
       screens.renderSettings(settings);
       screens.show('settings');
+      showRecorded();
       break;
     case STATES.ARRIVED:
       break;
@@ -716,6 +803,10 @@ function tick(dt, now) {
     : null;
   renderer.draw({ pose, arrow, legacy: { position, source, goalSegment } }, { ...motion, braking }, dt);
   hud.update(buildHudModel(state, position, now));
+  if (recorder.on && now - app.recordedAt >= RECORDER.stateMs) {
+    app.recordedAt = now;
+    recordState(state, position, speed, motion, sensorYaw, onRoute);
+  }
 
   // The realtime sky follows the sun: check now and then.
   if (settings.theme === 'realtime' && now - app.themeCheckAt > 15000) {
@@ -782,6 +873,7 @@ function buildHudModel(state, position, now) {
   const units = settings.units;
   const badges = [];
   if (settings.demo) badges.push({ text: 'DEMO', kind: 'info' });
+  if (recorder.on) badges.push({ text: 'REC', kind: 'info' });
   else if (app.gpsStatus === 'searching' || app.gpsStatus === 'starting') {
     badges.push({ text: 'SØGER GPS...', kind: 'warn', pulse: true });
   } else if (app.gpsStatus === 'denied') badges.push({ text: 'GPS BLOKERET', kind: 'warn' });
@@ -846,6 +938,8 @@ function buildHudModel(state, position, now) {
 function crash(err) {
   if (app.crashed) return;
   app.crashed = true;
+  trace.add('err', String((err && err.message) || err), String((err && err.stack) || '').slice(0, 2000));
+  recorder.flush();
   log.error('crash', err);
   cancelAnimationFrame(app.rafId);
   try {
@@ -927,12 +1021,24 @@ async function boot() {
   window.addEventListener('error', (e) => crash(e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => log.error('unhandled promise', e.reason));
   window.addEventListener('resize', () => renderer.resize());
-  window.addEventListener('online', () => { app.online = true; });
-  window.addEventListener('offline', () => { app.online = false; });
+  window.addEventListener('online', () => { app.online = true; trace.add('online', 1); });
+  window.addEventListener('offline', () => { app.online = false; trace.add('online', 0); });
   document.addEventListener('visibilitychange', () => {
     app.lastFrame = 0;
+    trace.add('vis', document.visibilityState);
+    if (document.visibilityState === 'hidden') recorder.flush();
     ensureGps();
   });
+  window.addEventListener('pagehide', () => recorder.flush());
+  // Warnings and errors go into the recording too.
+  for (const level of ['warn', 'error']) {
+    const write = log[level];
+    log[level] = (...args) => {
+      trace.add('log', level, args.map((a) => (a && a.message ? a.message : String(a))).join(' ').slice(0, 500));
+      write(...args);
+    };
+  }
+  updateRecorder();
   setupInput();
   applyTheme(settings.theme);
   renderer.setCamera(settings.camera);
@@ -977,7 +1083,7 @@ async function boot() {
 
 // Exposed for automated tests (Playwright sets navigator.webdriver).
 if (navigator.webdriver || /[?&]debug\b/.test(location.search)) {
-  window.__outrun = { app, machine, store, world, pose, renderer, motionSensor, get settings() { return settings; } };
+  window.__outrun = { app, machine, store, world, pose, renderer, motionSensor, recorder, get settings() { return settings; } };
 }
 
 boot().catch(crash);

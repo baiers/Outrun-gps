@@ -13,7 +13,7 @@
  * centre line. A narrow two-way road with one shared lane gives 0: the middle.
  */
 
-import { WORLD } from '../config.js';
+import { NAV, WORLD } from '../config.js';
 import { FloatList, MAT, polylineNormals, ribbon } from './mesh.js';
 
 const DEFAULT_WIDTH = WORLD.defaultLaneWidth * 2;
@@ -41,6 +41,8 @@ export class RoutePath {
     // Per segment: road width and lane width once known (NaN = unknown).
     this.width = new Float32Array(Math.max(1, n - 1)).fill(NaN);
     this.laneW = new Float32Array(Math.max(1, n - 1)).fill(NaN);
+    // Per segment: lanes in the route's direction (0 = unknown).
+    this.ours = new Uint8Array(Math.max(1, n - 1));
     this.matched = 0;
     // Node pair -> segment indices, for matching OSM roads.
     this.pairs = new Map();
@@ -89,10 +91,22 @@ export class RoutePath {
     return (Math.atan2(b.x - a.x, b.y - a.y) * 180) / Math.PI;
   }
 
-  /** Metres right of the route line to the centre of the rightmost lane. */
+  /**
+   * Metres right of the route line to the centre of the car's lane: the
+   * rightmost, or before a junction where only some lanes go the route's
+   * way, the rightmost of those (routing.js laneAt). Only when the map says
+   * how many lanes go this way here, so the car never ends up on the
+   * other side of the road.
+   */
   laneOffsetAt(along) {
     const i = this.segmentAt(along);
-    return laneOffset(this.width[i], this.laneW[i]);
+    const base = laneOffset(this.width[i], this.laneW[i]);
+    const k = this.prepared.laneAt ? this.prepared.laneAt(along) : 0;
+    const ours = this.ours[i];
+    if (!k || ours < 2) return base;
+    const w = this.width[i];
+    const lw = Math.min(this.laneW[i], w);
+    return base - Math.min(k, ours - 1) * lw;
   }
 
   /**
@@ -102,14 +116,18 @@ export class RoutePath {
   matchLanes(lanes) {
     if (!this.pairs.size || !lanes) return false;
     let changed = false;
-    for (let i = 0; i < lanes.length; i += 4) {
+    const nodes = this.prepared.nodes;
+    for (let i = 0; i < lanes.length; i += 6) {
       const segs = this.pairs.get(pairKey(lanes[i], lanes[i + 1]));
       if (!segs) continue;
       for (const s of segs) {
-        if (this.width[s] !== lanes[i + 2]) {
+        // The way's lanes in the direction the route drives it.
+        const ours = nodes[s] === lanes[i] ? lanes[i + 4] : lanes[i + 5];
+        if (this.width[s] !== lanes[i + 2] || this.ours[s] !== ours) {
           if (Number.isNaN(this.width[s])) this.matched++;
           this.width[s] = lanes[i + 2];
           this.laneW[s] = lanes[i + 3];
+          this.ours[s] = ours;
           changed = true;
         }
       }
@@ -199,19 +217,33 @@ export function buildRouteMesh(path, { stripe = true, goal = true } = {}) {
     }
   }
 
-  // Stripe along the centre of your lane.
+  // Stripe along the centre of your lane: the route's points, plus points
+  // where it moves into a turn lane and back, so it does that over the same
+  // few metres as the car (routing.js laneAt).
   const overlay = new FloatList(8192);
   if (stripe) {
-    const sx = new Array(n);
-    const sy = new Array(n);
-    for (let i = 0; i < n; i++) {
-      // Average of the lane offsets of the segments before and after point i.
-      const segBefore = Math.max(0, Math.min(n - 2, i - 1));
-      const segAfter = Math.min(n - 2, i);
-      const off = (laneOffset(path.width[segBefore], path.laneW[segBefore]) +
-        laneOffset(path.width[segAfter], path.laneW[segAfter])) / 2;
-      sx[i] = xs[i] + normals.nx[i] * off;
-      sy[i] = ys[i] + normals.ny[i] * off;
+    const samples = [];
+    for (let i = 0; i < n; i++) samples.push({ a: path.cum[i], x: xs[i], y: ys[i], nx: normals.nx[i], ny: normals.ny[i], i });
+    for (const t of path.prepared.laneTargets || []) {
+      const shift = Math.min(NAV.turnLaneShift, t.to - t.from);
+      for (const a of [t.from, t.from + shift / 2, t.from + shift, t.to + NAV.turnLaneBack / 2, t.to + NAV.turnLaneBack]) {
+        if (a <= 0 || a >= path.length) continue;
+        const p = path.pointAt(a);
+        const s = path.segmentAt(a);
+        const dx = path.xs[s + 1] - path.xs[s];
+        const dy = path.ys[s + 1] - path.ys[s];
+        const len = Math.hypot(dx, dy) || 1;
+        samples.push({ a, x: p.x - ox, y: p.y - oy, nx: dy / len, ny: -dx / len, i: -1 });
+      }
+    }
+    samples.sort((p, q) => p.a - q.a);
+    const sx = [];
+    const sy = [];
+    for (const p of samples) {
+      // At a route point: the average of the segments before and after it.
+      const off = p.i >= 0 ? (path.laneOffsetAt(Math.max(0, p.a - 0.01)) + path.laneOffsetAt(Math.min(path.length, p.a + 0.01))) / 2 : path.laneOffsetAt(p.a);
+      sx.push(p.x + p.nx * off);
+      sy.push(p.y + p.ny * off);
     }
     ribbon(overlay, sx, sy, STRIPE_WIDTH, MAT.route, { caps: false });
   }
