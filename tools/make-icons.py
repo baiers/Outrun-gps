@@ -1,23 +1,18 @@
-"""Dev tool: draws the app icons from the car sprite in tools/icon-car.js.
+"""Dev tool: draws the app icons: a pixel sunset over a road, and the car
+from the car sheet (assets/car/peugeot405.*) seen from straight behind.
 
 Run from the project root:  python3 tools/make-icons.py
 Writes assets/icon-192.png, assets/icon-512.png, assets/icon-maskable-512.png
 and assets/apple-touch-icon.png. Needs Pillow (pip install pillow).
+Run it again after packing a new car sheet (tools/pack-car-sheet.py).
 """
-import re
+import json
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = (ROOT / 'tools' / 'icon-car.js').read_text(encoding='utf-8')
-
-# Read the sprite rows and palette straight from the JavaScript file.
-rows_block = SRC[SRC.index('export const PEUGEOT_ROWS = ['):]
-rows_block = rows_block[:rows_block.index('];')]
-ROWS = re.findall(r'"([^"]+)"', rows_block)
-pal_block = SRC[SRC.index('const PALETTE = {'):SRC.index('};', SRC.index('const PALETTE = {'))]
-PALETTE = {k: v for k, v in re.findall(r"^\s*'?(\S)'?:\s*'(#[0-9a-fA-F]{6})'", pal_block, re.M)}
+CAR = ROOT / 'assets' / 'car' / 'peugeot405'
 
 SKY = [(0x1a, 0x00, 0x33), (0xcc, 0x00, 0x66), (0xff, 0x99, 0x33)]
 SUN = (0xff, 0xcc, 0x66)
@@ -25,16 +20,13 @@ ROAD = (0x33, 0x33, 0x33)
 GRASS = (0x00, 0x66, 0x33)
 
 
-def hex_rgb(h):
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
-
-
 def lerp(a, b, t):
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
 def draw_icon(size, safe=1.0):
-    """Pixel-art icon on a 64x64 grid, scaled up. `safe` shrinks the motif
+    """The scene in pixel art on a 64x64 grid, doubled, with the car at full
+    sheet resolution on top (128x128), scaled up. `safe` shrinks the motif
     for maskable icons (Android may crop to a circle)."""
     g = 64
     img = Image.new('RGB', (g, g))
@@ -48,7 +40,6 @@ def draw_icon(size, safe=1.0):
             else:
                 c = GRASS if (y // 2) % 2 == 0 else (0x00, 0x99, 0x44)
             px[x, y] = c
-    d = ImageDraw.Draw(img)
     # Sun with stripes
     cx, cy, r = 32, 30, 15
     for y in range(cy - r, horizon):
@@ -70,24 +61,26 @@ def draw_icon(size, safe=1.0):
         for x in range(round(32 - half), round(32 + half)):
             if 0 <= x < g:
                 px[x, y] = ROAD
-    # Car: the sprite drawn at half size
-    sw, sh = len(ROWS[0]), len(ROWS)
-    car = Image.new('RGBA', (sw, sh), (0, 0, 0, 0))
-    cp = car.load()
-    for y, row in enumerate(ROWS):
-        for x, ch in enumerate(row):
-            if ch in PALETTE:
-                cp[x, y] = hex_rgb(PALETTE[ch]) + (255,)
-    car = car.resize((sw // 2, sh // 2), Image.NEAREST)
-    img.paste(car, ((g - sw // 2) // 2, g - sh // 2 - 1), car)
+    # The car, from straight behind with its shadow, at full sheet
+    # resolution on the doubled scene, its tyres just above the bottom edge.
+    big = img.resize((g * 2, g * 2), Image.NEAREST).convert('RGBA')
+    meta = json.loads(CAR.with_suffix('.json').read_text(encoding='utf-8'))
+    f = next(fr for fr in meta['frames'] if fr['angle'] == 0)
+    box = (f['x'], f['y'], f['x'] + meta['frameWidth'], f['y'] + meta['frameHeight'])
+    at = (g - meta['frameWidth'] // 2, g * 2 - 6 - meta['groundRow'])
+    for path in (CAR.parent / (CAR.name + '-shadow.png'), CAR.with_suffix('.png')):
+        layer = Image.open(path).convert('RGBA').crop(box)
+        frame = Image.new('RGBA', big.size, (0, 0, 0, 0))
+        frame.paste(layer, at)
+        big.alpha_composite(frame)
+    img = big.convert('RGB').resize((512, 512), Image.NEAREST)
 
     if safe < 1.0:
-        inner = round(g * safe)
-        small = img.resize((inner, inner), Image.NEAREST)
-        bg = Image.new('RGB', (g, g), SKY[0])
-        bg.paste(small, ((g - inner) // 2, (g - inner) // 2))
-        img = bg
-    return img.resize((size, size), Image.NEAREST)
+        inner = round(512 * safe)
+        small = img.resize((inner, inner), Image.LANCZOS)
+        img = Image.new('RGB', (512, 512), SKY[0])
+        img.paste(small, ((512 - inner) // 2, (512 - inner) // 2))
+    return img if size == 512 else img.resize((size, size), Image.LANCZOS)
 
 
 out = ROOT / 'assets'

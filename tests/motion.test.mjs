@@ -134,8 +134,10 @@ test('CarMotion: on a route the car drifts into a corner before it turns', () =>
   const m = new CarMotion();
   let out = null;
   for (let t = 0; t < 0.6; t += DT) out = m.step(DT, 5.5, 0, 4);
-  assert.equal(out.turn, CAR_MOTION.turnSteps, 'already showing the right side');
+  assert.ok(out.turn >= CAR_MOTION.turnSteps - 1, 'already showing the right side, one step short of full lock');
   assert.ok(out.dust > 0, 'and kicking up dust');
+  for (let t = 0; t < 0.2; t += DT) out = m.step(DT, 5.5, 0, 4);
+  assert.equal(out.turn, CAR_MOTION.turnSteps, 'full lock a moment later');
   // Without a route nothing happens until the heading turns.
   const free = drive(new CarMotion(), 0.6, 5.5, 0).last;
   assert.equal(free.turn, 0);

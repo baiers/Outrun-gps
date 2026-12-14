@@ -5,7 +5,7 @@
  *   NODE_PATH=$(npm root -g) node tests/e2e/run.cjs journey    one scenario
  *
  * Scenarios: journey, realgps, offline, lifecycle, crash, world, display,
- * mapfail, nogl. The 30 minute soak test is separate (soak.cjs). Routing and search
+ * sensor, mapfail, nogl. The 30 minute soak test is separate (soak.cjs). Routing and search
  * answers are recorded fixtures and map data comes from the seeded demo
  * world or a made-up city (lib.cjs), so the tests never call public servers.
  */
@@ -366,6 +366,84 @@ const scenarios = {
       assert(s.theme === 'realtime' && s.routeStyle === 'line', 'settings saved');
       assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
     } finally {
+      await t.close();
+    }
+  },
+
+  /**
+   * Bilens sving: Telefonen. The phone's gyroscope turns the car, the
+   * right way however the phone sits; without one, a notice and the GPS.
+   */
+  async sensor() {
+    const pts = routePoints('short', 12); // one point per second at 12 m/s
+    const t = await openApp({ demo: false, geolocation: pts[0] });
+    const { page, context } = t;
+    const move = (p) => context.setGeolocation({ latitude: p.lat, longitude: p.lon, accuracy: 8 });
+    const turn = () => page.evaluate(() => {
+      const parts = String(window.__outrun.renderer.lastBraking || '').split(':');
+      return parts.length === 3 ? Number(parts[1].slice(1)) : null;
+    });
+    let driving = true;
+    try {
+      await waitForState(page, 'HOME');
+      await page.click('#hud-gear');
+      await waitForState(page, 'SETTINGS');
+      // Access refused: the app says so and stays with the GPS.
+      await page.click('#set-turns button[data-value="phone"]');
+      await page.waitForFunction(() => /Ingen adgang/.test(document.getElementById('toast').textContent), null, { timeout: 5000 });
+      assert(await page.evaluate(() => window.__outrun.settings.turnSource === 'gps'), 'back on the GPS without access');
+      // Access given, but this browser has no motion sensor: the app says
+      // so and the GPS turns the car.
+      await context.grantPermissions(['accelerometer', 'gyroscope']);
+      await page.click('#set-turns button[data-value="phone"]');
+      await page.click('#btn-settings-back');
+      await page.waitForFunction(() => {
+        const el = document.getElementById('toast');
+        return !el.hidden && /svarer ikke/.test(el.textContent);
+      }, null, { timeout: 8000 });
+
+      // Drive on, and play a gyroscope: the phone in a landscape holder
+      // (up is its +x axis), a right turn is a negative rotation about up.
+      const drive = (async () => {
+        for (let i = 1; driving && i < pts.length; i++) {
+          await move(pts[i]);
+          await sleep(1000);
+        }
+      })();
+      await page.evaluate(() => {
+        window.__yawRight = 0;
+        window.__gyro = setInterval(() => {
+          window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+            accelerationIncludingGravity: { x: 9.81, y: 0, z: 0 },
+            rotationRate: { alpha: 0, beta: -window.__yawRight, gamma: 0 },
+            interval: 16,
+          }));
+        }, 16);
+      });
+      await sleep(4000);
+      await page.evaluate(() => { window.__yawRight = 30; });
+      await sleep(1500);
+      const right = await turn();
+      assert(right > 0, `turning right on the gyroscope shows the right side (${right})`);
+      await page.evaluate(() => { window.__yawRight = -30; });
+      await sleep(1500);
+      const left = await turn();
+      assert(left < 0, `turning left on the gyroscope (${left})`);
+      await page.evaluate(() => { window.__yawRight = 0; });
+      await sleep(1500);
+      const straight = await turn();
+      assert(straight === 0, `straight on the gyroscope, whatever the GPS heading does (${straight})`);
+      assert(await page.evaluate(() => window.__outrun.motionSensor.current() !== null), 'reading the sensor');
+      await page.evaluate(() => clearInterval(window.__gyro));
+      await sleep(1500);
+      assert(await page.evaluate(() => window.__outrun.motionSensor.current() === null), 'a silent sensor hands back to the GPS');
+      const s = await page.evaluate(() => window.__outrun.settings);
+      assert(s.turnSource === 'phone', 'setting saved');
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
+      driving = false;
+      await drive;
+    } finally {
+      driving = false;
       await t.close();
     }
   },

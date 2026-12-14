@@ -26,6 +26,7 @@ import { Renderer } from './renderer.js';
 import { WorldManager } from './world/world.js';
 import { CarPose, forwardOf } from './world/pose.js';
 import { CarMotion } from './carmotion.js';
+import { MotionSensor } from './motionsensor.js';
 import { Hud } from './hud.js';
 import { Screens } from './screens.js';
 import { STATES, createStateMachine, createStore, sanitizeSettings } from './state.js';
@@ -61,6 +62,7 @@ const renderer = new Renderer(
 const world = renderer.mode === 'gl' ? new WorldManager(renderer.world) : null;
 const pose = new CarPose();
 const carMotion = new CarMotion();
+const motionSensor = new MotionSensor();
 const hud = new Hud();
 const wakeLock = new WakeLock();
 const geocoder = createGeocoder(store.storage);
@@ -85,6 +87,7 @@ const app = {
 
   brakeUntil: 0,
   controlsUntil: 0,
+  sensorWarned: false, // told the user the motion sensor does not answer
   lastMovingAt: 0,
   pressTimer: null,
 
@@ -204,6 +207,16 @@ function changeSetting(key, value) {
   if (settings.camera !== before.camera) renderer.setCamera(settings.camera);
   if (settings.routeStyle !== before.routeStyle) renderer.setRouteStyle(settings.routeStyle);
   if (settings.curbs !== before.curbs) renderer.setCurbStyle(settings.curbs);
+  if (settings.turnSource !== before.turnSource && settings.turnSource === 'phone') {
+    app.sensorWarned = false;
+    // iOS asks for access, and only from a tap: this runs inside the tap.
+    MotionSensor.requestPermission().then((ok) => {
+      if (ok || settings.turnSource !== 'phone') return;
+      screens.toast('Ingen adgang til telefonens bevægelsessensor. Bilen drejer efter GPS.', 5000);
+      changeSetting('turnSource', 'gps');
+    });
+  }
+  if (settings.turnSource !== before.turnSource || settings.demo !== before.demo) ensureSensor();
   if (machine.current === STATES.SETTINGS) screens.renderSettings(settings);
 }
 
@@ -244,6 +257,13 @@ function gpsWanted() {
 function ensureGps() {
   if (gpsWanted()) app.gps.start();
   else app.gps.stop();
+  ensureSensor();
+}
+
+/** The phone's motion sensor runs only while it turns the car (not in demo mode). */
+function ensureSensor() {
+  if (gpsWanted() && settings.turnSource === 'phone' && !settings.demo) motionSensor.start();
+  else motionSensor.stop();
 }
 
 for (const source of [realGps, demoGps]) {
@@ -620,7 +640,14 @@ function tick(dt, now) {
 
   // --- the car: rolling tyres, bumps, leaning in corners ---
   const placed = world && pose.ready;
-  const motion = carMotion.step(dt, speed, placed ? pose.heading : null, placed ? pose.cornerAhead : null);
+  // With "Bilens sving: Telefonen" the gyroscope says how fast the car
+  // turns; without a fresh reading the heading on screen does.
+  const sensorYaw = settings.turnSource === 'phone' && !settings.demo ? motionSensor.current() : null;
+  const motion = carMotion.step(dt, speed, placed ? pose.heading : null, placed ? pose.cornerAhead : null, sensorYaw);
+  if (!app.sensorWarned && motionSensor.silent()) {
+    app.sensorWarned = true;
+    screens.toast('Telefonens bevægelsessensor svarer ikke. Bilen drejer efter GPS.', 5000);
+  }
   const braking = now < app.brakeUntil;
 
   const arrow = app.nav && !app.nav.offRoute && world && world.path && world.prepared === app.nav.prepared
@@ -888,7 +915,7 @@ async function boot() {
 
 // Exposed for automated tests (Playwright sets navigator.webdriver).
 if (navigator.webdriver || /[?&]debug\b/.test(location.search)) {
-  window.__outrun = { app, machine, store, world, pose, renderer, get settings() { return settings; } };
+  window.__outrun = { app, machine, store, world, pose, renderer, motionSensor, get settings() { return settings; } };
 }
 
 boot().catch(crash);

@@ -80,6 +80,7 @@ export class Screens {
     seg('set-camera', 'camera', String);
     seg('set-route', 'routeStyle', String);
     seg('set-curbs', 'curbs', String);
+    seg('set-turns', 'turnSource', String);
     seg('set-units', 'units', String);
     seg('set-fps', 'fps', Number);
     seg('set-showfps', 'showFps', (v) => v === 'true');
@@ -297,6 +298,7 @@ export class Screens {
     mark('set-camera', settings.camera);
     mark('set-route', settings.routeStyle);
     mark('set-curbs', settings.curbs);
+    mark('set-turns', settings.turnSource);
     mark('set-units', settings.units);
     mark('set-fps', settings.fps);
     mark('set-showfps', settings.showFps);

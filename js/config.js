@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.4.2';
+export const APP_VERSION = '1.4.3';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -254,12 +254,24 @@ export const CAR_MOTION = {
   dustLean: 0.8,        // lean (0..1) from which it kicks up dust
   dustSpeed: 4.5,       // m/s (about 16 km/h) from which it kicks up dust
   dustRate: 10,         // puff animation frames per second
-  // How far past the halfway mark the lean must go before the car turns
-  // to the next frame (or back), so the frames do not flick.
-  levelHysteresis: 0.15,
+  // How far past the halfway mark between two frames the lean must go
+  // before the car turns to the next frame (or back), so the frames do
+  // not flick, as a share of full lean (0.05 of full lean is 0.3 of a
+  // 5 degree step). In lean, not in steps, so finer steps keep the margin.
+  levelHysteresis: 0.05,
   // On a route the car leans into a corner this many seconds before it
   // gets there (world/pose.js cornerForce), so it drifts round it.
   cornerLead: 0.4,
+};
+
+// ---------------------------------------------------------------------------
+// The phone's motion sensor (motionsensor.js), when the car's turning should
+// follow the phone (Settings → Bilens sving → Telefonen) instead of the GPS.
+// ---------------------------------------------------------------------------
+export const MOTION_SENSOR = {
+  upSmoothing: 1.5, // seconds of smoothing on gravity, which says where up is
+  staleMs: 1000,    // older readings are not used (the GPS takes over)
+  silentMs: 2500,   // no reading this long after starting: the phone has none
 };
 
 // ---------------------------------------------------------------------------
@@ -274,6 +286,7 @@ export const DEFAULT_SETTINGS = {
   camera: 'medium',  // 'low' | 'medium' | 'high' | 'arcade'
   routeStyle: 'line', // 'line' (stripe in your lane) | 'arrow' (arrow over the next turn) | 'both'
   curbs: 'arcade',   // 'arcade' (red and white bands) | 'plain' (grey curb stones)
+  turnSource: 'gps', // what turns the car: 'gps' (the heading) | 'phone' (its motion sensor)
 };
 
 // ---------------------------------------------------------------------------

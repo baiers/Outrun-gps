@@ -14,6 +14,8 @@
  * Everything is worked out from the speed and from how fast the heading
  * turns (the sideways force you feel in a bend), so it follows the real
  * road: a roundabout at 30 km/h leans harder than a long sweep at 80.
+ * How fast it turns comes from the heading on screen, or, with the setting
+ * "Bilens sving: Telefonen", from the phone's gyroscope (motionsensor.js).
  * On a route the app also says how hard the coming corner will push
  * (world/pose.js cornerForce): the car then throws itself into the corner
  * a moment early and drifts round it, instead of reacting once it turns.
@@ -47,16 +49,20 @@ export class CarMotion {
    * @param heading  degrees (0 = north, clockwise) or null when unknown
    * @param ahead    sideways force (m/s^2, + = right) of the corner just
    *                 ahead on the route, or null without a route
+   * @param sensorYaw  the phone's own turn rate (rad/s, + = right), used
+   *                 instead of the heading's when given
    * @returns { turn (-turnSteps..turnSteps, + = turning right, the right
    *            side shows), bounce (0/1), slide (sprite pixels, + = right),
    *            dust (0 = none, 1..3 = puff animation frame) }
    */
-  step(dt, speed, heading, ahead = null) {
+  step(dt, speed, heading, ahead = null, sensorYaw = null) {
     const v = Math.max(0, speed || 0);
     if (dt > 0) {
       let rate = 0;
-      if (heading != null && this.prevHeading != null) rate = (wrapDeg(heading - this.prevHeading) * DEG) / dt;
-      // A jump (a new route, a teleport in demo mode) is not a corner.
+      if (Number.isFinite(sensorYaw)) rate = sensorYaw;
+      else if (heading != null && this.prevHeading != null) rate = (wrapDeg(heading - this.prevHeading) * DEG) / dt;
+      // A jump (a new route, a teleport in demo mode, the phone knocked
+      // in its holder) is not a corner.
       if (Math.abs(rate) > CAR_MOTION.maxYawRate) rate = 0;
       this.yawRate += (rate - this.yawRate) * (1 - Math.exp(-dt / CAR_MOTION.yawSmoothing));
     }
@@ -70,7 +76,7 @@ export class CarMotion {
     this.lean = approach(this.lean, target, CAR_MOTION.leanRate, dt);
     this.slide = -this.lean * CAR_MOTION.slidePixels;
     const steps = CAR_MOTION.turnSteps;
-    this.level = stepLevel(this.level, this.lean * steps, CAR_MOTION.levelHysteresis, steps);
+    this.level = stepLevel(this.level, this.lean * steps, CAR_MOTION.levelHysteresis * steps, steps);
 
     // Bumps: the road is cut into short cells; some of them have a bump,
     // more of them the faster you drive.

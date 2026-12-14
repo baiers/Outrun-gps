@@ -2,7 +2,7 @@
 
 A turn-by-turn car navigator drawn as a 16-bit, Outrun-style racer, with a white Peugeot 405 seen from behind. The world around you is real: roads with their real shape, width and number of lanes, buildings at their real places and heights, and trees where OpenStreetMap has them, all in chunky low resolution pixels. The car keeps to the right-hand lane. It is a Progressive Web App (PWA): plain HTML, JavaScript, WebGL and Canvas, no build step, no server code, no accounts, no tracking. It plays no sound; the car stereo does that.
 
-Version 1.4.2. Primary platform: Chrome on Android 10+, landscape.
+Version 1.4.3. Primary platform: Chrome on Android 10+, landscape.
 
 ## Install on your phone (Android, Chrome)
 
@@ -41,6 +41,7 @@ Settings → Demo → Til. A simulated car drives a recorded route in Odense (Ba
 * **Kamera:** Lav, Mellem (default, the car is about a fifth of the screen width), Høj (overview) or Arkade (the proportions of the arcade racers, measured on the original: about two thirds of the screen is sky, clouds and hills, the car sits at the very bottom and fills about a fifth of the screen height, and the road shows as a strip above its roof; the price is that the first 40 m of road straight ahead hide behind the car).
 * **Rute:** Streg (default, a thin stripe in your lane), Pil (a pixel arrow floating over the junction of the next turn, visible from about 350 m, pointing the way to turn) or Begge.
 * **Kantsten:** Rød/hvid (default, the curbs alternate red and white every 3 m like a race track) or Normal (plain grey curbs). Vaporwave keeps its neon curbs either way.
+* **Bilens sving:** GPS (default) or Telefonen. What turns the car on screen in a bend. With GPS it is how fast the heading turns, which lags a second or so behind the real car and wobbles with GPS noise when you drive without a route. With Telefonen it is the phone's gyroscope, which feels the car turn the moment you turn the wheel, however the phone sits in its holder (gravity tells the app which way is up). Only the car's turning follows the phone; the road, the camera and the navigation still follow the GPS. In a parked car turning the phone does nothing (no speed, no turn). If the phone has no gyroscope or refuses access, the app says so and the GPS turns the car. Not used in demo mode.
 * Units (km or miles), frame rate (30 or 60 fps; 30 is the default to save battery and heat), FPS counter, demo mode, clear cache (search cache, map data and destination history). About shows version, credits and the OpenStreetMap attribution.
 
 ## Hosting
@@ -102,6 +103,7 @@ js/road.js           classic pseudo-3D road (fallback without WebGL)
 js/sprites.js        pixel icons (arrows, gear) and roadside objects as text
 js/carsprite.js      the car: draws a frame of the car sheet, brake lights, dust
 js/carmotion.js      bumps, turn frames and sliding in corners
+js/motionsensor.js   the phone's gyroscope as the source of the car's turning
 js/hud.js            turn instruction, ETA, speedometer and speed bar, badges
 js/screens.js        splash, permission, search, confirm map, settings, dialogs
 js/gps.js            real GPS wrapper and the demo GPS
@@ -123,7 +125,7 @@ The frames are rendered from the 3D model ["Peugeot 405 GLX 1987"](https://skfb.
 
 To use a new render: put `car_AAA.png` and `shadow_AAA.png` for each angle AAA (000 to 355) in a folder (all the same size, any size, transparent background, the car centred, the same camera for every frame, and a frame for every `turnStepDeg` step the car can turn to: 000, 005 to 030 and 330 to 355 today) and run `python3 tools/pack-car-sheet.py <folder>` (needs Pillow). It packs both sheets losslessly as indexed PNGs and measures the JSON; bump the version in `sw.js` so phones fetch the new car. The unit tests check the sheet against the JSON.
 
-The app icons still use the older hand-drawn car, kept as text rows in `tools/icon-car.js`. To regenerate them: `python3 tools/make-icons.py`.
+The app icons show the same car from straight behind on a pixel sunset road: after packing a new sheet, run `python3 tools/make-icons.py` too.
 
 ## Development
 
@@ -154,6 +156,7 @@ The browser tests need Playwright with Chromium installed globally (it is not a 
 | `crash` | an error in the main loop shows the crash screen; Genstart resumes the trip |
 | `world` | WebGL world: demo map under the car, right lane, route matched to OSM ways, tiles stream when driving out of the demo area, camera setting, Arkade framing (horizon, car size and road above the roof), Kantsten setting, GPU context loss and restore |
 | `display` | Rute: Pil shows the arrow for the next turn and hides the stripe; Realtid gives a night sky at night |
+| `sensor` | Bilens sving: Telefonen: refused access falls back to GPS with a notice, a browser without a gyroscope gets a notice, a played gyroscope turns the car right, left and straight, a silent one hands back to the GPS |
 | `mapfail` | the map server keeps failing: INGEN KORTDATA, the trip goes on |
 | `nogl` | no WebGL: the classic road takes over |
 | `soak.cjs` | 30 min trip with the CPU slowed 4x: frame rate, memory growth, no errors |
@@ -208,6 +211,10 @@ Verified here = by the automated tests in a headless Chromium. On device = needs
 ### Test drive checklist (on your phone)
 
 New in 1.4:
+
+* Settings → Bilens sving → Telefonen (1.4.3): does the car turn with you the moment you turn the wheel, the right way (right side in a right turn)? Does it stay straight on a straight road, also over bumps? Try with the phone in its holder and lying on the seat. If it turns the wrong way or not at all, tell me which phone.
+* With GPS (1.4.3): on a steady bend, does the car hold its angle without flicking between two frames?
+* The app icon (1.4.3) now shows the new car. Android can take a day or so to update an installed app's icon; reinstalling updates it at once.
 
 * Does the new car look right from behind and in turns? It turns up to 30° in steps of 5°, with its real side, both wheels and its shadow. Does it turn smoothly, without flicking between two frames on a steady bend?
 * Brake hard: do the tail lights light up and glow?
