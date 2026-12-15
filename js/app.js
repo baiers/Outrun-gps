@@ -21,7 +21,7 @@
  * the same three modes.)
  */
 
-import { ARROW, DEMO, GPS, NAV, RECORDER, ROAD, THEMES } from './config.js';
+import { ARROW, DEMO, GPS, MOTION_SENSOR, NAV, RECORDER, ROAD, THEMES } from './config.js';
 import { Renderer } from './renderer.js';
 import { WorldManager } from './world/world.js';
 import { CarPose, forwardOf } from './world/pose.js';
@@ -116,6 +116,16 @@ const app = {
 };
 // How late this phone's GPS is, learnt on earlier trips (cornersync.js).
 app.smoother.lead = store.loadGpsLead();
+// The order this phone's gyroscope sends its axes in, learnt while driving.
+motionSensor.setAxes(store.loadGyroAxes() || undefined);
+motionSensor.onAxes = (order) => {
+  store.saveGyroAxes(order);
+  // The lead was learnt from the gyroscope read in the wrong order.
+  app.smoother.lead = 0;
+  store.saveGpsLead(0);
+  trace.add('axes', order);
+  log.info(`gyroscope axes: ${order}`);
+};
 
 function clockOffsetFromUrl() {
   const m = /[?&]clock=([^&]+)/.exec(location.search);
@@ -233,14 +243,17 @@ function sensorYawNow() {
  * and once per corner, learn how late the GPS is (cornersync.js).
  */
 function syncCorner(dt, now, along) {
-  const sync = cornerSync.step(dt, sensorYawNow(), (a) => world.path.headingAt(a), along, app.smoother.speed);
+  const fix = app.fix;
+  const gpsHeading = fix && fix.speed > GPS.minSpeedForHeading && Number.isFinite(fix.heading) ? fix.heading : null;
+  const sync = cornerSync.step(dt, sensorYawNow(), (a) => world.path.headingAt(a), along, app.smoother.speed, gpsHeading);
   if (!sync) return;
-  app.smoother.atLeast(sync.target);
+  // Shown past the corner: not moved back, only the lead is learnt down.
+  if (!sync.behind) app.smoother.atLeast(sync.target);
   if (sync.learn) {
     const lead = app.smoother.learnLead(sync.target, now);
     store.saveGpsLead(lead);
     trace.add('corner', round.r1(along), round.r1(sync.target), round.r2(lead));
-    log.info(`Corner: the car was ${(sync.target - along).toFixed(1)} m further on; GPS lead now ${lead.toFixed(2)} s`);
+    log.info(`Corner: the car was ${(sync.target - along).toFixed(1)} m on from the screen; GPS lead now ${lead.toFixed(2)} s`);
   }
 }
 
@@ -577,10 +590,14 @@ function navOnFix(fix, now) {
   const limit = Math.max(NAV.offRouteDistance, (fix.accuracy || 0) * 1.5);
   if (offDistance > limit) nav.offSince = nav.offSince || Date.now();
   else nav.offSince = 0;
-  // Clearly heading away from the route (another road at a junction): sooner.
+  // Clearly heading away from the route (another road at a junction):
+  // sooner. The gyroscope knows first; the GPS heading is the check that
+  // does not depend on the route.
   const routeBearing = nav.prepared.pointAt(along).bearing;
-  const heading = cornerSync.heading ?? (fix.speed > GPS.minSpeedForHeading ? fix.heading : null);
-  const away = heading != null && routeBearing != null && Math.abs(wrapDeg(heading - routeBearing)) > NAV.offRouteAngle;
+  const awayBy = (h) => h != null && routeBearing != null && Math.abs(wrapDeg(h - routeBearing)) > NAV.offRouteAngle;
+  const gpsHeading = fix.speed > GPS.minSpeedForHeading ? fix.heading : null;
+  const away = awayBy(cornerSync.heading) || awayBy(gpsHeading);
+  const heading = awayBy(cornerSync.heading) ? cornerSync.heading : gpsHeading ?? cornerSync.heading;
   if (away && offDistance > Math.max(NAV.offRouteNear, fix.accuracy || 0)) nav.awaySince = nav.awaySince || Date.now();
   else nav.awaySince = 0;
   const wasOff = nav.offRoute;
@@ -790,6 +807,8 @@ function tick(dt, now) {
   const placed = world && pose.ready;
   // With "Bilens sving: Telefonen" the gyroscope says how fast the car
   // turns; without a fresh reading the heading on screen does.
+  // The gyroscope's axis order is learnt only while really driving (GPS speed).
+  motionSensor.moving = app.smoother.speed > MOTION_SENSOR.learnSpeed;
   const sensorYaw = sensorYawNow();
   const motion = carMotion.step(dt, speed, placed ? pose.heading : null, placed ? pose.cornerAhead : null, sensorYaw);
   if (!app.sensorWarned && motionSensor.silent()) {

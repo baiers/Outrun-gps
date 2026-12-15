@@ -8,7 +8,7 @@ import { analyse, findTurns, gpsHeadings, laneChanges, loadTrip, report } from '
 /**
  * A made-up drive: north at 10 m/s, a 90 degree right turn from 20 s to
  * 22 s, then east. The phone lies in a landscape holder (up is its +x
- * axis, a right turn is a negative beta). The car on screen turns
+ * axis; Chrome's axis order, so a right turn is a negative alpha). The car on screen turns
  * `screenLate` s after the real one, the GPS readings `gpsLate` s after.
  */
 function drive({ screenLate = 1, gpsLate = 1.5, swerveAt = null } = {}) {
@@ -41,7 +41,7 @@ function drive({ screenLate = 1, gpsLate = 1.5, swerveAt = null } = {}) {
       const k = t - swerveAt;
       yaw = k < 1000 ? -5 : k < 2000 ? 0 : k < 3000 ? 5 : 0;
     }
-    events.push([t, 'mo', 9.81, 0, 0, 0, -yaw, 0]);
+    events.push([t, 'mo', 9.81, 0, 0, -yaw, 0, 0]);
   }
   for (let t = 0; t <= 40000; t += 250) {
     const [lat, lon] = latlon(t);

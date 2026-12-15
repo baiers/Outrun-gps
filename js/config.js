@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.5.1';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -64,7 +64,8 @@ export const NAV = {
   // Sooner when the car clearly heads away from the route (another road at
   // a junction): this far off it (or the GPS accuracy, if worse), heading
   // more than offRouteAngle degrees from the route's direction, for this
-  // long. The heading is the gyroscope's when it turns the car, else the GPS's.
+  // long. By the gyroscope's heading (when it turns the car) or the GPS's:
+  // either is enough.
   offRouteNear: 20,
   offRouteAngle: 50,
   offRouteFastMs: 1500,
@@ -316,13 +317,27 @@ export const CORNER_SYNC = {
   anchorAfter: 1,     // ...for this long (s), on a straight bit of route:
   straightSpan: 12,   // the route within this many metres...
   straightRoute: 6,   // ...turns less than this (degrees); then the car's
-                      // heading is set to the route's (the gyro drifts)
+                      // heading is set to the route's (the gyro drifts),
+  anchorMaxOff: 25,   // if it is within this many degrees of it,
+  anchorGpsOff: 15,   // or the GPS heading is within this many
 };
 
 export const MOTION_SENSOR = {
   upSmoothing: 1.5, // seconds of smoothing on gravity, which says where up is
   staleMs: 1000,    // older readings are not used (the GPS takes over)
   silentMs: 2500,   // no reading this long after starting: the phone has none
+  // The rotation rate's axis order (motionsensor.js AXIS_ORDERS) until the
+  // phone's own is learnt: Chrome on Android's.
+  axes: 'xyz',
+  // Learnt only above this speed (m/s), from rotations of this size (deg/s:
+  // not road noise, not the phone being handled), once the two orders have
+  // this much between them (deg²/s, about one corner) and one has this many
+  // times the other's.
+  learnSpeed: 3,
+  learnMinRate: 3,
+  learnMaxRate: 60,
+  learnEvidence: 1000,
+  learnRatio: 2,
 };
 
 // ---------------------------------------------------------------------------
@@ -497,7 +512,10 @@ export const STORAGE_KEYS = {
   activeRoute: 'outrun.activeRoute',
   lastState: 'outrun.lastState',
   geocodeCachePrefix: 'outrun.cache.photon.',
-  gpsLead: 'outrun.gpsLead',
+  // v2: leads learnt before 1.5.1 read the gyroscope in the wrong axis
+  // order on Chrome, and are dropped.
+  gpsLead: 'outrun.gpsLead.v2',
+  gyroAxes: 'outrun.gyroAxes',
 };
 
 // Demo mode starts here when there is no route (Odense, Banegården).

@@ -9,7 +9,7 @@
  * tools/trip.mjs is the command line around them.
  */
 
-import { yawFromMotion } from '../js/motionsensor.js';
+import { AxisLearner, yawFromMotion } from '../js/motionsensor.js';
 import { MOTION_SENSOR } from '../js/config.js';
 
 const DEG = 180 / Math.PI;
@@ -75,10 +75,19 @@ export function placeAt(trip, w) {
  * computes it (gravity smoothed the same way), and the heading it adds up
  * to: [{ w, yaw, heading }].
  */
-export function gyroHeading(trip) {
+export function gyroHeading(trip, order = gyroAxes(trip)) {
+  const out = [];
+  for (const m of upAlong(trip)) {
+    const yaw = yawFromMotion(m.r, m.up, order) * DEG;
+    out.push({ w: m.w, yaw, heading: (out.length ? out[out.length - 1].heading : 0) + yaw * m.dt });
+  }
+  return out;
+}
+
+/** The motion readings with `up` smoothed as the app does, and dt in s. */
+function upAlong(trip) {
   const out = [];
   let up = null;
-  let heading = 0;
   let prev = null;
   for (const m of trip.motion) {
     const dt = prev ? Math.min(0.5, (m.w - prev) / 1000) : 0.1;
@@ -86,15 +95,27 @@ export function gyroHeading(trip) {
     if (!up) up = { ...m.g };
     else {
       const k = 1 - Math.exp(-dt / MOTION_SENSOR.upSmoothing);
-      up.x += (m.g.x - up.x) * k;
-      up.y += (m.g.y - up.y) * k;
-      up.z += (m.g.z - up.z) * k;
+      up = { x: up.x + (m.g.x - up.x) * k, y: up.y + (m.g.y - up.y) * k, z: up.z + (m.g.z - up.z) * k };
     }
-    const yaw = yawFromMotion(m.r, up) * DEG;
-    heading += yaw * dt;
-    out.push({ w: m.w, yaw, heading });
+    out.push({ w: m.w, r: m.r, up, dt });
   }
   return out;
+}
+
+/**
+ * The order this phone sends its gyroscope axes in (motionsensor.js),
+ * learnt from the whole drive as the app learns it while driving.
+ */
+export function gyroAxes(trip) {
+  const learnt = trip.events.filter((e) => e.type === 'axes').pop();
+  const learner = new AxisLearner(learnt ? learnt.data[0] : undefined);
+  let i = 0;
+  for (const m of upAlong(trip)) {
+    while (i < trip.fixes.length - 1 && trip.fixes[i + 1].w <= m.w) i++;
+    const fix = trip.fixes[i];
+    if (fix && fix.w <= m.w && fix.speed > MOTION_SENSOR.learnSpeed) learner.add(m.r, m.up, m.dt);
+  }
+  return learner.order;
 }
 
 /**
@@ -369,6 +390,10 @@ export function report(trip, a = analyse(trip)) {
   L.push(`# Tur ${c(trip.start)} til ${c(trip.end)} (${Math.round((trip.end - trip.start) / 60000)} min)`);
   L.push('');
   L.push(`* App ${m.app || '?'}, ${trip.sessions} session(er). Bilens sving: ${m.settings ? m.settings.turnSource : '?'}, kamera ${m.settings ? m.settings.camera : '?'}.`);
+  if (trip.motion.length) {
+    const learnt = trip.events.filter((e) => e.type === 'axes').pop();
+    L.push(`* Gyroskopets akser: ${gyroAxes(trip)} (appen brugte ${learnt ? learnt.data[0] : 'sin standard, ingen lært'}).`);
+  }
   L.push(`* Telefon: ${m.ua || '?'}`);
   L.push('');
   L.push('## Problemer');

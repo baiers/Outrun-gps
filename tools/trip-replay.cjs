@@ -7,7 +7,7 @@
  * problem from the report (tools/trip.mjs) can be seen as the driver saw it.
  *
  *   NODE_PATH=$(npm root -g) node tools/trip-replay.cjs FILE [--at HH:MM:SS ...]
- *       [--before 45] [--span 6] [--step 0.5] [--out DIR] [--cache DIR] [--photo] [--aerial]
+ *       [--before 45] [--span 6] [--step 0.5] [--lead S] [--out DIR] [--cache DIR] [--photo] [--aerial]
  *
  * Without --at it takes the problems the report finds (at most 6).
  * For each moment the app starts `before` seconds earlier with the settings,
@@ -214,7 +214,7 @@ async function replayMoment(trip, normalizeOsrm, opt, hms, server) {
   const settings = { ...sit.settings, demo: false, record: false, showFps: true };
   const seed = {
     'outrun.settings': JSON.stringify(settings),
-    'outrun.gpsLead': JSON.stringify(sit.lead || 0),
+    'outrun.gpsLead.v2': JSON.stringify(opt.lead != null ? opt.lead : sit.lead || 0),
   };
   if (sit.nav) {
     const route = sit.nav.route || (sit.nav.json ? normalizeOsrm(sit.nav.json) : null);

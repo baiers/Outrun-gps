@@ -415,7 +415,7 @@ const scenarios = {
         window.__gyro = setInterval(() => {
           window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
             accelerationIncludingGravity: { x: 9.81, y: 0, z: 0 },
-            rotationRate: { alpha: 0, beta: -window.__yawRight, gamma: 0 },
+            rotationRate: { alpha: -window.__yawRight, beta: 0, gamma: 0 },
             interval: 16,
           }));
         }, 16);
@@ -465,7 +465,8 @@ const scenarios = {
       await context.grantPermissions(['accelerometer', 'gyroscope']);
       // The real car: drives the route at a steady speed and turns exactly
       // as the road does. The gyroscope reports that at 60 Hz, as a phone in
-      // a landscape holder does (up is its +x axis, right turn is -beta).
+      // a landscape holder does (up is its +x axis; in Chrome's axis order
+      // the rotation about x is alpha, so a right turn is -alpha).
       await page.evaluate(() => {
         window.__truth = { along: 0, speed: 0 };
         let last = performance.now();
@@ -485,7 +486,7 @@ const scenarios = {
           }
           window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
             accelerationIncludingGravity: { x: 9.81, y: 0, z: 0 },
-            rotationRate: { alpha: 0, beta: -yaw, gamma: 0 },
+            rotationRate: { alpha: -yaw, beta: 0, gamma: 0 },
             interval: 16,
           }));
         }, 16);
@@ -527,7 +528,7 @@ const scenarios = {
       driving = false;
       await gps;
       const lead = await page.evaluate(() => window.__outrun.app.smoother.lead);
-      const saved = await page.evaluate(() => Number(localStorage.getItem('outrun.gpsLead')));
+      const saved = await page.evaluate(() => Number(localStorage.getItem('outrun.gpsLead.v2')));
       const worst = (i) => Math.max(...behind.filter((b) => b.corner === i).map((b) => b.gap));
       console.log(`    lead learnt ${lead.toFixed(2)} s, saved ${saved}; worst gap first corner ${worst(0).toFixed(1)} m, second ${worst(1).toFixed(1)} m (GPS alone ${lag * speed} m)`);
       assert(lead > 0.5 && lead <= lag + 0.5, `GPS lead learnt (${lead})`);
@@ -649,7 +650,7 @@ const scenarios = {
       await page.evaluate(() => {
         window.__gyro = setInterval(() => window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
           accelerationIncludingGravity: { x: 9.81, y: 0.2, z: 0.1 },
-          rotationRate: { alpha: 0, beta: -5, gamma: 0 },
+          rotationRate: { alpha: -5, beta: 0, gamma: 0 },
           interval: 16,
         })), 16);
       });

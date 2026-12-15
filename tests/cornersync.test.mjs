@@ -58,6 +58,11 @@ test('CornerSync: with the car shown 12 m late, the corner puts it where it real
     if (car.turning && firstAt != null) gaps.push(car.along - shown);
     if (!out) continue;
     if (out.learn) learns++;
+    if (out.behind) {
+      // Pushed on a little too far: that is only for learning, never a push back.
+      assert.ok(out.target < shown && !out.learn, 'behind only after the push, without a second lesson');
+      continue;
+    }
     if (firstAt == null) firstAt = car.heading;
     assert.ok(out.target > shown, 'only forwards');
     assert.ok(out.target - car.along <= 2, `never ahead of the real car by more than 2 m (${(out.target - car.along).toFixed(1)})`);
@@ -103,6 +108,46 @@ test('CornerSync: on time, or on another road, it stays out of the way', () => {
   }
   // No gyroscope: nothing.
   assert.equal(new CornerSync().step(DT, null, headingAt, 50, 8), null);
+});
+
+test('CornerSync: with the car shown 12 m early, the lead is learnt down, the car is not moved back', () => {
+  const sync = new CornerSync();
+  let prev = 0;
+  const outs = [];
+  for (let t = 0; t < 12; t += DT) {
+    const car = realCar(t);
+    const yaw = ((car.heading - prev) / DT) * DEG;
+    prev = car.heading;
+    const out = sync.step(DT, yaw, headingAt, car.along + 12, 8, car.heading);
+    if (out) outs.push({ ...out, real: car.along, shown: car.along + 12 });
+  }
+  assert.ok(outs.length > 0, 'the corner is found');
+  assert.ok(outs.every((o) => o.behind && o.target < o.shown), 'only behind the car on screen');
+  assert.equal(outs.filter((o) => o.learn).length, 1, 'one lesson per corner');
+  const first = outs.find((o) => o.learn);
+  assert.ok(Math.abs(first.target - first.real) < 4, `about where the real car is (${(first.target - first.real).toFixed(1)} m)`);
+});
+
+test('CornerSync: straight on past a corner the car on screen is already round, the heading stays the car\'s', () => {
+  // The car on screen runs 20 m ahead; the real car goes straight on north
+  // where the route turns east. Once the car on screen is on the eastbound
+  // straight, the gyroscope's heading must not be set to east.
+  const sync = new CornerSync();
+  for (let t = 0; t < 10; t += DT) {
+    const real = CORNER - 60 + 8 * t;
+    sync.step(DT, 0, headingAt, real + 20, 8, 0);
+  }
+  assert.ok(Math.abs(sync.heading) < 1 || Math.abs(sync.heading - 360) < 1, `still north (${sync.heading.toFixed(0)})`);
+  // Without a GPS heading, the gyroscope's own disagreement is enough.
+  const blind = new CornerSync();
+  for (let t = 0; t < 10; t += DT) blind.step(DT, 0, headingAt, CORNER - 40 + 8 * t, 8, null);
+  assert.ok(Math.abs(blind.heading) < 1 || Math.abs(blind.heading - 360) < 1, `still north without GPS (${blind.heading.toFixed(0)})`);
+  // On the route's own straight it is anchored as before (drift taken out).
+  const drift = new CornerSync();
+  drift.step(DT, 0, headingAt, 10, 8, 0);
+  drift.heading = 12; // the gyroscope has drifted
+  for (let t = 0; t < 2; t += DT) drift.step(DT, 0, headingAt, 20 + 8 * t, 8, 2);
+  assert.equal(drift.heading, 0, 'anchored to the route');
 });
 
 test('ProgressSmoother: learns how late the GPS is, and catches up in a corner', () => {

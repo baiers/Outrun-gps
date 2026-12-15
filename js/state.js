@@ -140,6 +140,14 @@ export function createStore(storage = createStorage()) {
     saveGpsLead(seconds) {
       storage.set(STORAGE_KEYS.gpsLead, Math.round(seconds * 1000) / 1000);
     },
+    /** The gyroscope's axis order learnt on this phone (motionsensor.js), null when unknown. */
+    loadGyroAxes() {
+      const v = storage.get(STORAGE_KEYS.gyroAxes, null);
+      return typeof v === 'string' ? v : null;
+    },
+    saveGyroAxes(order) {
+      storage.set(STORAGE_KEYS.gyroAxes, order);
+    },
     saveActiveRoute(route, destination, now = Date.now()) {
       return storage.set(STORAGE_KEYS.activeRoute, { route, destination, savedAt: now });
     },

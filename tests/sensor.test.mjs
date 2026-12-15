@@ -2,7 +2,7 @@
 // (Settings → Bilens sving → Telefonen).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MotionSensor, yawFromMotion } from '../js/motionsensor.js';
+import { AxisLearner, MotionSensor, yawFromMotion } from '../js/motionsensor.js';
 import { CarMotion } from '../js/carmotion.js';
 import { CAR_MOTION, MOTION_SENSOR } from '../js/config.js';
 
@@ -13,12 +13,14 @@ const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs 
 /**
  * The devicemotion rotation rate (deg/s) of a phone whose up direction in
  * its own axes is `up`, while the car turns right at `rate` deg/s: a
- * clockwise turn seen from above is a negative rotation about up.
+ * clockwise turn seen from above is a negative rotation about up. In
+ * Chrome's axis order (alpha, beta, gamma about x, y, z) or the W3C text's
+ * (about z, x, y).
  */
-function turningRight(up, rate) {
+function turningRight(up, rate, order = 'xyz') {
   const len = Math.hypot(up.x, up.y, up.z);
   const w = { x: (-rate * up.x) / len, y: (-rate * up.y) / len, z: (-rate * up.z) / len };
-  return { alpha: w.z, beta: w.x, gamma: w.y };
+  return order === 'xyz' ? { alpha: w.x, beta: w.y, gamma: w.z } : { alpha: w.z, beta: w.x, gamma: w.y };
 }
 
 test('yawFromMotion: a right turn reads right however the phone sits', () => {
@@ -30,11 +32,13 @@ test('yawFromMotion: a right turn reads right however the phone sits', () => {
     'landscape, leaning back 30 degrees': { x: G * Math.cos(30 * DEG), y: 0, z: G * Math.sin(30 * DEG) },
   };
   for (const [name, up] of Object.entries(holders)) {
-    close(yawFromMotion(turningRight(up, 20), up), 20 * DEG, `${name}, right`);
-    close(yawFromMotion(turningRight(up, -15), up), -15 * DEG, `${name}, left`);
+    for (const order of ['xyz', 'zxy']) {
+      close(yawFromMotion(turningRight(up, 20, order), up, order), 20 * DEG, `${name}, right, ${order}`);
+      close(yawFromMotion(turningRight(up, -15, order), up, order), -15 * DEG, `${name}, left, ${order}`);
+    }
   }
   // Turning the phone about another axis (tilting it) is not the car turning.
-  close(yawFromMotion({ alpha: 0, beta: 0, gamma: 40 }, { x: G, y: 0, z: 0 }), 0, 'a tilt is not a turn');
+  close(yawFromMotion({ alpha: 0, beta: 40, gamma: 0 }, { x: G, y: 0, z: 0 }), 0, 'a tilt is not a turn');
   assert.equal(yawFromMotion({ alpha: 10, beta: 0, gamma: 0 }, { x: 0, y: 0, z: 0 }), null, 'no gravity, no answer');
 });
 
@@ -114,4 +118,48 @@ test('CarMotion: with the phone turning the car, the gyroscope wins over the hea
   const gps = new CarMotion();
   for (let t = 0, h = 0; t < 1.5; t += DT, h += 36 * DT) out = gps.step(DT, 7, h, null, null);
   assert.equal(out.turn, CAR_MOTION.turnSteps);
+});
+
+test('AxisLearner: learns the order the phone sends, only from driving', () => {
+  // A landscape holder leaning back, as on the drive that found Chrome's order.
+  const up = { x: G * 0.67, y: 0.1, z: G * 0.74 };
+  const drive = (learner, order, seconds, rate = 20) => {
+    let changed = false;
+    for (let t = 0; t < seconds; t += 0.1) changed = learner.add(turningRight(up, rate * Math.sin(t), order), up, 0.1) || changed;
+    return changed;
+  };
+  const chrome = new AxisLearner();
+  assert.equal(chrome.order, MOTION_SENSOR.axes, 'starts from the default');
+  assert.equal(drive(chrome, 'xyz', 30), false, 'already right: no change');
+  assert.equal(chrome.order, 'xyz');
+  const w3c = new AxisLearner();
+  assert.equal(drive(w3c, 'zxy', 1), false, 'one wiggle is not enough');
+  assert.equal(drive(w3c, 'zxy', 30), true, 'a few corners are');
+  assert.equal(w3c.order, 'zxy');
+  // The phone handled at a standstill turns fast every which way: not counted.
+  const handled = new AxisLearner();
+  for (let i = 0; i < 200; i++) handled.add({ alpha: 150 * Math.sin(i), beta: 120, gamma: -90 }, up, 0.1);
+  assert.equal(handled.order, MOTION_SENSOR.axes);
+  assert.ok(Object.values(handled.score).every((v) => v === 0), 'too fast to be the car');
+  assert.equal(new AxisLearner('nonsense').order, MOTION_SENSOR.axes, 'an unknown stored order is ignored');
+});
+
+test('MotionSensor: learns the axis order only while the car moves, and says so', () => {
+  const { sensor, send } = rig();
+  const up = { x: G, y: 0, z: 0 };
+  const said = [];
+  sensor.onAxes = (order) => said.push(order);
+  sensor.start();
+  // A phone with the W3C order, still parked.
+  for (let i = 0; i < 400; i++) send(up, turningRight(up, 25, 'zxy'));
+  assert.equal(sensor.axes, 'xyz', 'parked: nothing learnt');
+  close(sensor.current(), 0, 'read in the wrong order the turn is lost');
+  sensor.moving = true;
+  for (let i = 0; i < 400; i++) send(up, turningRight(up, 25, 'zxy'));
+  assert.equal(sensor.axes, 'zxy');
+  assert.deepEqual(said, ['zxy']);
+  close(sensor.current(), 25 * DEG, 'now the turn reads right');
+  // The learnt order is where the next drive starts.
+  sensor.setAxes('zxy');
+  assert.equal(sensor.axes, 'zxy');
 });
