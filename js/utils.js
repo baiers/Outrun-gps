@@ -319,3 +319,19 @@ export function mixColor(a, b, t) {
   const c = ca.map((v, i) => Math.round(lerp(v, cb[i], t)));
   return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
+
+/**
+ * The start of an error page, as text: it says whether the server is at
+ * capacity or refuses this client. Addresses are left out (it may name the
+ * phone's IP address).
+ */
+export function briefErrorText(text) {
+  return String(text)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '…')
+    // IPv6, not a clock time (that has no letters and no ::).
+    .replace(/\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}\b/gi, (m) => (/::|[a-f]/i.test(m) ? '…' : m))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100);
+}

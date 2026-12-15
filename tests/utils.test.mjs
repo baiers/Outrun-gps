@@ -11,6 +11,7 @@ import {
   haversine,
   mixColor,
   wrapDeg,
+  briefErrorText,
 } from '../js/utils.js';
 
 test('haversine: Copenhagen to Aarhus is about 157 km', () => {
@@ -75,4 +76,16 @@ test('rate limiter spaces calls', async () => {
   await limiter.wait(); // immediate
   await limiter.wait(); // waits ~50 ms
   assert.ok(Date.now() - t0 >= 40);
+});
+
+test('briefErrorText: the start of an error page, without addresses', () => {
+  const page = '<html><head><title>502 Gateway Timeout</title></head><body><p>This Overpass API server is currently at capacity.</p>'
+    + '<p>Your IP: 192.168.1.20 / 2a02:aa7:41:1::5</p></body></html>';
+  const t = briefErrorText(page);
+  assert.match(t, /^502 Gateway Timeout This Overpass API server is currently at capacity\./);
+  assert.ok(!/192\.168|2a02/.test(t), t);
+  assert.ok(t.length <= 100);
+  // A clock time is not an address.
+  assert.equal(briefErrorText('slot available after 14:50:36, in 23 s'), 'slot available after 14:50:36, in 23 s');
+  assert.equal(briefErrorText(''), '');
 });

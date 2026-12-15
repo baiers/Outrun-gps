@@ -42,6 +42,7 @@ import { WORLD } from '../config.js';
 import { buildOverpassQuery, parseOsm } from './osm.js';
 import { buildTileMesh, makeProjection } from './mesh.js';
 import { parseKey, tileBoxes } from './tiles.js';
+import { briefErrorText } from '../utils.js';
 
 let proj = null;
 const seeds = new Map(); // key -> tile data from the bundled demo world
@@ -316,14 +317,16 @@ async function download(keys, ahead = false) {
     servers[server].fails = 0;
     servers[server].retryAt = 0;
     if (wantedNow.length) failures = 0;
-    if (later.length) {
-      prefetchFailures = 0;
-      nextPrefetchAt = Date.now() + WORLD.prefetchIntervalMs;
-    }
+    if (later.length) prefetchFailures = 0;
+    // The server keeps a client's slot closed for a while after a request
+    // (fair sharing): asked again at once, it often answers 502 or lets the
+    // request wait. The prefetch waits as long as the request took.
+    const took = Date.now() - started;
+    nextPrefetchAt = Date.now() + Math.max(WORLD.prefetchIntervalMs, took);
     net(started, ahead, '', server, all.length);
   } catch (err) {
     const wantedAbort = ctrl.signal.aborted && ctrl.signal.reason === 'wanted';
-    net(started, ahead, ctrl.signal.aborted ? String(ctrl.signal.reason || 'aborted') : err.message || 'error', server, all.length);
+    net(started, ahead, ctrl.signal.aborted ? String(ctrl.signal.reason || 'aborted') : err.message || 'error', server, all.length, err.detail || '');
     putBack(later);
     if (!wantedAbort) {
       // (Stopped for the map the car needs now: no failure, no wait.)
@@ -358,16 +361,24 @@ async function post(url, query, ctrl) {
       signal: ctrl.signal,
       credentials: 'omit',
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status}`);
+      err.detail = briefErrorText(await res.text().catch(() => ''));
+      throw err;
+    }
     return await res.json();
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** How a download went, for the diagnostics line (Settings → FPS) and the trip recorder. */
-function net(started, ahead, error, server, tiles) {
-  self.postMessage({ type: 'net', ms: Date.now() - started, ahead, error, server, tiles });
+
+/**
+ * How a download went, for the diagnostics line (Settings → FPS) and the
+ * trip recorder: `detail` is the start of the server's error page.
+ */
+function net(started, ahead, error, server, tiles, detail = '') {
+  self.postMessage({ type: 'net', ms: Date.now() - started, ahead, error, server, tiles, detail });
 }
 
 let lastStatus = '';

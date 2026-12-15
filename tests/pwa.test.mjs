@@ -42,6 +42,16 @@ test('no audio anywhere (spec: the car stereo does the sound)', () => {
   const files = ['index.html', ...jsFiles()];
   for (const f of files) {
     const src = readFileSync(join(ROOT, f), 'utf8');
-    assert.ok(!/AudioContext|<audio|new Audio\(/.test(src), `${f} uses audio`);
+    assert.ok(!/AudioContext|<audio|new Audio\(|speechSynthesis|navigator\.vibrate|new Notification\(/.test(src), `${f} uses audio, speech, vibration or notifications`);
   }
+});
+
+test('the driving screen is not read aloud (1.5.3)', () => {
+  // A screen reader or another speaking accessibility service reads live
+  // regions aloud and turns the music down meanwhile: the distance to the
+  // next turn changes every few metres.
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const hud = html.slice(html.indexOf('id="hud"'), html.indexOf('</section>', html.indexOf('id="hud"')));
+  assert.ok(hud.length > 100, 'found the HUD');
+  assert.ok(!/aria-live|role="(status|alert|log|timer)"/.test(hud), 'no live regions in the HUD');
 });

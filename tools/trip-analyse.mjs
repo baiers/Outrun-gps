@@ -326,7 +326,9 @@ export function analyse(trip) {
   const gpsGaps = [];
   for (let i = 1; i < ok.length; i++) {
     const gap = ok[i].w - ok[i - 1].w;
-    if (gap > 3000 && visibleAt(ok[i - 1].w)) gpsGaps.push({ from: ok[i - 1].w, to: ok[i].w, seconds: gap / 1000 });
+    // Not while the app was in the background (Chrome stops the GPS then).
+    const hiddenDuring = trip.events.some((e) => e.type === 'vis' && e.data[0] === 'hidden' && e.w > ok[i - 1].w && e.w < ok[i].w);
+    if (gap > 3000 && visibleAt(ok[i - 1].w) && !hiddenDuring) gpsGaps.push({ from: ok[i - 1].w, to: ok[i].w, seconds: gap / 1000 });
   }
   const driving = trip.states.filter((s) => s.state === 'NAVIGATING' || s.state === 'HOME');
   const noMap = runs(driving, (s) => s.tileUnder === 0, 2000).map((r) => ({
@@ -339,7 +341,7 @@ export function analyse(trip) {
     from: r.from, to: r.to, seconds: (r.to - r.from) / 1000, fps: Math.min(...r.items.map((s) => s.fps)),
   }));
   // Server (index in WORLD.overpass) and tiles per request since 1.5.2.
-  const net = trip.events.filter((e) => e.type === 'net').map((e) => ({ w: e.w, ms: e.data[0], ahead: !!e.data[1], error: e.data[2], server: e.data[3] ?? null, tiles: e.data[4] ?? null }));
+  const net = trip.events.filter((e) => e.type === 'net').map((e) => ({ w: e.w, ms: e.data[0], ahead: !!e.data[1], error: e.data[2], server: e.data[3] ?? null, tiles: e.data[4] ?? null, detail: e.data[5] || '' }));
   const routes = trip.events.filter((e) => e.type === 'osrm').map((e) => ({ w: e.w, ms: e.data[0].ms, error: e.data[0].error || null }));
   const offs = trip.events.filter((e) => e.type === 'off').map((e) => {
     const next = trip.events.find((x) => x.type === 'nav' && /^reroute/.test(x.data[0]) && x.w >= e.w);
@@ -367,7 +369,7 @@ export function analyse(trip) {
     map: {
       downloads: net.length,
       wanted: { median: median(net.filter((n) => !n.ahead && !n.error).map((n) => n.ms)), p90: pct(net.filter((n) => !n.ahead && !n.error).map((n) => n.ms), 0.9) },
-      errors: net.filter((n) => n.error).map((n) => ({ w: n.w, error: n.error, ahead: n.ahead, server: n.server })),
+      errors: net.filter((n) => n.error).map((n) => ({ w: n.w, error: n.error, ahead: n.ahead, server: n.server, detail: n.detail })),
       tiles: net.filter((n) => !n.error && n.tiles != null).reduce((sum, n) => sum + n.tiles, 0),
       servers: [...new Set(net.filter((n) => n.server != null).map((n) => n.server))].sort().map((server) => {
         const mine = net.filter((n) => n.server === server);
@@ -404,8 +406,10 @@ export function report(trip, a = analyse(trip)) {
   L.push('');
   L.push('## Problemer');
   const problems = [];
+  // A turn off the route: the road on screen did not turn, it was not late.
+  const offRoute = (t) => a.offs.some((o) => o.w >= t.w && o.w - t.w < 10000);
   for (const t of a.turns) {
-    if (t.screenLate != null && t.screenLate > 0.7) {
+    if (t.screenLate != null && t.screenLate > 0.7 && !offRoute(t)) {
       problems.push([t.w, `Sving ${t.angle > 0 ? 'til højre' : 'til venstre'} (${Math.abs(t.angle)}°): bilen på skærmen drejede ${s1(t.screenLate)} s efter den rigtige${t.synced ? ' (svinget blev synkroniseret)' : ''}`]);
     }
   }
@@ -426,7 +430,7 @@ export function report(trip, a = analyse(trip)) {
   L.push('## Sving (gyroskopet er facit)');
   if (!a.turns.length) L.push(trip.motion.length ? 'Ingen skarpe sving.' : 'Ingen gyroskopdata i optagelsen.');
   for (const t of a.turns) {
-    L.push(`* ${c(t.w)} ${t.angle > 0 ? 'højre' : 'venstre'} ${Math.abs(t.angle)}° på ${s1(t.seconds)} s ved ${s1(t.speed == null ? null : t.speed * 3.6)} km/t: skærmen ${t.screenLate == null ? '?' : `${s1(t.screenLate)} s`} efter, GPS-retningen ${t.gpsLate == null ? '?' : `${s1(t.gpsLate)} s`} efter${t.synced ? ', synkroniseret' : ''} (${where(t.w)})`);
+    L.push(`* ${c(t.w)} ${t.angle > 0 ? 'højre' : 'venstre'} ${Math.abs(t.angle)}° på ${s1(t.seconds)} s ved ${s1(t.speed == null ? null : t.speed * 3.6)} km/t: skærmen ${t.screenLate == null ? '?' : `${s1(t.screenLate)} s`} efter, GPS-retningen ${t.gpsLate == null ? '?' : `${s1(t.gpsLate)} s`} efter${t.synced ? ', synkroniseret' : ''}${offRoute(t) ? ', væk fra ruten' : ''} (${where(t.w)})`);
   }
   L.push('');
   L.push('## GPS');
@@ -440,6 +444,7 @@ export function report(trip, a = analyse(trip)) {
   if (a.map.servers.length) {
     L.push(`* ${a.map.tiles} felter hentet. ${a.map.servers.map((s) => `Server ${s.server + 1}: ${s.requests} forespørgsler, ${s.failed} fejlede`).join('; ')}.`);
   }
+  for (const d of new Set(a.map.errors.map((e) => e.detail).filter(Boolean))) L.push(`* Serveren skrev: "${d}"`);
   L.push('');
   L.push('## Sporskift (forsøg: passer de?)');
   if (!a.laneChanges.length) L.push('Ingen fundet.');
