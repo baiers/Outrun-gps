@@ -5,7 +5,8 @@
  *   NODE_PATH=$(npm root -g) node tests/e2e/run.cjs journey    one scenario
  *
  * Scenarios: journey, realgps, offline, lifecycle, crash, world, display,
- * sensor, mapfail, nogl. The 30 minute soak test is separate (soak.cjs). Routing and search
+ * sensor, cornersync, mapslow, mapserver, record, mapfail, nogl. The 30 minute
+ * soak test is separate (soak.cjs). Routing and search
  * answers are recorded fixtures and map data comes from the seeded demo
  * world or a made-up city (lib.cjs), so the tests never call public servers.
  */
@@ -237,8 +238,9 @@ const scenarios = {
       });
       assert(far.beyond > 0, `tiles beyond the near window stored on the phone (${far.beyond}) at ${Math.round(far.along)} m`);
 
-      // Jump 9 km ahead, outside the seeded area: tiles stream from Overpass.
-      const callsBefore = t.calls.overpass;
+      // Jump 9 km ahead, outside the seeded area: the map is there, from
+      // Overpass, downloaded right then or already by the prefetch (1.5.2:
+      // big requests, so it usually got that far while the car stood still).
       await page.evaluate(() => {
         const g = window.__outrun.app.gps;
         g.along = 9000;
@@ -249,7 +251,7 @@ const scenarios = {
         const here = o.world.proj.toLatLon(o.pose.x, o.pose.y);
         return o.app.smoother.position > 8900 && o.world.hasTileAt(here.lat, here.lon);
       }, null, { timeout: 20000 });
-      assert(t.calls.overpass > callsBefore, 'map tiles downloaded');
+      assert(t.calls.overpass > 0, 'map tiles downloaded');
       // Driving on, the tiles ahead are already there: the badge goes away.
       await page.waitForFunction(() => !document.getElementById('hud-badges').textContent.includes('KORT'), null, { timeout: 15000 })
         .catch(() => {});
@@ -622,6 +624,89 @@ const scenarios = {
       // The browser logs the refused route requests; nothing else.
       const unexpected = t.errors.filter((e) => !e.includes('status of 504'));
       assert(unexpected.length === 0, `no page errors: ${unexpected.join(' | ')}`);
+    } finally {
+      await t.close();
+    }
+  },
+
+  /**
+   * The map servers as they were on a real drive (1.5.2): the main one at
+   * capacity (a quick 502), the fallback broken (an error page). The
+   * fallback is asked once and then left alone, so the main one is asked
+   * again after 5 s, then 15 s, not after ever longer waits; and a request
+   * carries many tiles (an overloaded server answers a big one no later).
+   * Then all the map on the phone is old: it is shown at once all the same,
+   * and downloaded again in the background.
+   */
+  async mapserver() {
+    const pts = routePoints('short', 12);
+    const t = await openApp({ demo: false, route: 'short', geolocation: pts[0], seed: false });
+    const { page } = t;
+    const MAIN = 'overpass-api.de';
+    const FALLBACK = 'overpass.private.coffee';
+    t.state.overpassNext = { [MAIN]: ['502', '502'], [FALLBACK]: ['xml', 'xml', 'xml'] };
+    const tileHere = (p) => window.__outrun.world.hasTileAt(p.lat, p.lon);
+    try {
+      await waitForState(page, 'HOME');
+      await startTrip(page, 'Fruens Bøge');
+      await page.waitForFunction(tileHere, pts[0], { timeout: 60000 });
+      const log = t.state.overpassLog;
+      const t0 = log[0].t;
+      const seen = log.map((r) => `${r.host === MAIN ? 'main' : 'fallback'} +${((r.t - t0) / 1000).toFixed(1)} s (${r.tiles} tiles)`).join(', ');
+      console.log(`    ${seen}`);
+      assert(log[0].host === MAIN, 'the main server first');
+      assert(log.filter((r) => r.host === FALLBACK).length === 1, `the broken fallback is asked once: ${seen}`);
+      const main = log.filter((r) => r.host === MAIN);
+      assert(main.length >= 3, `the main server is asked again: ${seen}`);
+      const wait1 = main[1].t - main[0].t;
+      const wait2 = main[2].t - main[1].t;
+      assert(wait1 > 4500 && wait1 < 8000, `then after 5 s (${wait1} ms)`);
+      assert(wait2 > 14500 && wait2 < 18000, `then after 15 s (${wait2} ms)`);
+      assert(main[2].tiles >= 8, `one request carries many tiles (${main[2].tiles})`);
+
+      // The route's map on the phone, then all of it made 100 days old.
+      await page.waitForFunction(() => window.__outrun.world.prefetchLeft === 0 && window.__outrun.world.want.length === 0, null, { timeout: 60000 });
+      const tiles = (days) => page.evaluate(async (days) => {
+        const db = await new Promise((resolve, reject) => {
+          const r = indexedDB.open('outrun-world', 1);
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+        const all = await new Promise((resolve) => {
+          const r = db.transaction('tiles').objectStore('tiles').getAll();
+          r.onsuccess = () => resolve(r.result);
+        });
+        if (days != null) {
+          const tx = db.transaction('tiles', 'readwrite');
+          for (const rec of all) tx.objectStore('tiles').put({ ...rec, ts: Date.now() - days * 864e5 });
+          await new Promise((resolve) => { tx.oncomplete = resolve; });
+        }
+        db.close();
+        return { all: all.length, fresh: all.filter((r) => Date.now() - r.ts < 864e5).length };
+      }, days);
+      const stored = await tiles(100);
+      assert(stored.all >= 10, `the route's map is on the phone (${stored.all} tiles)`);
+      assert((await tiles()).fresh === 0, 'all of it old now');
+      t.state.overpassDelayMs = 15000;
+      const asked = log.length;
+      await page.reload();
+      await waitForState(page, 'NAVIGATING');
+      const from = Date.now();
+      await page.waitForFunction(tileHere, pts[0], { timeout: 10000 });
+      const shown = Date.now() - from;
+      console.log(`    old map shown ${(shown / 1000).toFixed(1)} s after the restart (the server takes 15 s)`);
+      assert(shown < 5000, `the old map is shown at once (${shown} ms)`);
+      // ...and downloaded again in the background.
+      let now = await tiles();
+      while (now.fresh === 0 && Date.now() - from < 45000) {
+        await sleep(1000);
+        now = await tiles();
+      }
+      const again = log.slice(asked);
+      console.log(`    downloaded again: ${now.fresh} of ${now.all} tiles, ${again.length} request(s) of ${again.map((r) => r.tiles).join(', ')} tiles`);
+      assert(now.fresh > 0, 'the old map is downloaded again');
+      assert(again.length && again[0].tiles >= 8, 'in big requests');
+      assert(t.errors.length === 0, `no page errors: ${t.errors.join(' | ')}`);
     } finally {
       await t.close();
     }

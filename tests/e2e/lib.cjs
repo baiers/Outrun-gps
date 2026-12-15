@@ -49,6 +49,17 @@ function startServer() {
   });
 }
 
+/** How many map tiles the boxes of an Overpass query cover. */
+function tilesIn(query) {
+  const boxes = new Set(query.match(/\((-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)\)/g) || []);
+  let n = 0;
+  for (const b of boxes) {
+    const [s, w, north, e] = b.slice(1, -1).split(',').map(Number);
+    n += Math.round(((north - s) / 0.005) * ((e - w) / 0.008));
+  }
+  return n;
+}
+
 const fixture = (name) => fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', name), 'utf8');
 
 /**
@@ -112,11 +123,17 @@ function syntheticCity(query) {
  *   route       'short' (Odense, 4.7 km) | 'long' (Odense to Nyborg, 34 km): recorded OSRM answer
  *   geolocation {lat, lon} : grant GPS and put the fake device here
  *   sw          keep the service worker (default false: adds ?nosw)
- *   overpass    'city' (made-up street grid) | 'fail' (HTTP 504)
+ *   overpass    'city' (made-up street grid) | 'fail' (HTTP 504) | 'xml' (an
+ *               error page with HTTP 200, like a broken server) | '502'
+ *               (quickly, like a server at capacity). state.overpassNext
+ *               ({ host: [mode, ...] }) sets the next answers of one server;
+ *               state.overpassLog has every request: host, t (Date.now()),
+ *               tiles (how many tiles its boxes cover).
+ *   seed        false: no bundled demo world, all map data from the server
  *   args        extra Chromium flags (e.g. ['--disable-webgl'])
  *   dpr         device pixel ratio (default 1; a typical Android phone is 2.625)
  */
-async function openApp({ demo = true, route = 'short', geolocation = null, sw = false, query = '', overpass = 'city', args = [], dpr = 1 } = {}) {
+async function openApp({ demo = true, route = 'short', geolocation = null, sw = false, query = '', overpass = 'city', seed = true, args = [], dpr = 1 } = {}) {
   const { server, base } = await startServer();
   const browser = await chromium.launch({ args });
   const context = await browser.newContext({
@@ -134,7 +151,7 @@ async function openApp({ demo = true, route = 'short', geolocation = null, sw = 
   const calls = { routing: 0, search: 0, overpass: 0 };
   // Tests may change these while running; `overpassStarts` is when each
   // map request came in (ms, Date.now()).
-  const state = { route, overpass, overpassDelayMs: 0, overpassStarts: [] };
+  const state = { route, overpass, overpassDelayMs: 0, overpassStarts: [], overpassNext: {}, overpassLog: [] };
   await context.route('https://routing.openstreetmap.de/**', (r) => {
     calls.routing++;
     if (state.route === 'fail') r.fulfill({ status: 504, body: 'busy' });
@@ -149,17 +166,31 @@ async function openApp({ demo = true, route = 'short', geolocation = null, sw = 
   const overpassMock = (r) => {
     calls.overpass++;
     state.overpassStarts.push(Date.now());
-    if (state.overpass === 'fail') {
+    const host = new URL(r.request().url()).host;
+    const body = r.request().postData() || '';
+    const query = decodeURIComponent(body.replace(/^data=/, '').replace(/\+/g, ' '));
+    state.overpassLog.push({ host, t: Date.now(), tiles: tilesIn(query) });
+    const next = state.overpassNext[host];
+    const mode = next && next.length ? next.shift() : state.overpass;
+    if (mode === 'fail') {
       r.fulfill({ status: 504, body: 'busy' });
       return;
     }
-    const body = r.request().postData() || '';
-    const query = decodeURIComponent(body.replace(/^data=/, '').replace(/\+/g, ' '));
+    if (mode === '502') {
+      r.fulfill({ status: 502, body: 'This Overpass API server is currently at capacity.' });
+      return;
+    }
+    if (mode === 'xml') {
+      r.fulfill({ status: 200, contentType: 'text/xml', headers: { 'Access-Control-Allow-Origin': '*' },
+        body: '<?xml version="1.0" encoding="UTF-8"?><osm><remark>runtime error: open64: 2 No such file or directory</remark></osm>' });
+      return;
+    }
     const answer = () => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(syntheticCity(query)) })
       .catch(() => {}); // the app gave up on it (aborted)
     if (state.overpassDelayMs) setTimeout(answer, state.overpassDelayMs);
     else answer();
   };
+  if (!seed) await context.route('**/assets/demo-world.json', (r) => r.fulfill({ status: 404, body: 'not found' }));
   await context.route('https://overpass-api.de/**', overpassMock);
   await context.route('https://overpass.private.coffee/**', overpassMock);
   const page = await context.newPage();

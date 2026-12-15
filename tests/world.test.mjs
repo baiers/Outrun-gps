@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { NAV, WORLD } from '../js/config.js';
 import { normalizeOsrm, prepareRoute } from '../js/routing.js';
 import {
-  tileKey, parseKey, tileOf, tileBounds, tileBoundsMicro, tilesAround, tilesAlongRoute,
+  tileKey, parseKey, tileOf, tileBounds, tileBoundsMicro, tilesAround, tilesAlongRoute, tileBoxes,
 } from '../js/world/tiles.js';
 import {
   roadProfile, onewayOf, buildingHeight, areaKind, parseOsm, joinRings, clipRing, buildOverpassQuery,
@@ -64,6 +64,25 @@ test('tilesAlongRoute follows the demo route in order', () => {
 // ---------------------------------------------------------------------------
 // OSM tags
 // ---------------------------------------------------------------------------
+
+test('tileBoxes: tiles side by side in a row become one box, nothing more is asked for', () => {
+  // A row of three, one apart in the same row, one in the next row, a duplicate.
+  const keys = ['11079:1297', '11079:1298', '11079:1296', '11079:1300', '11080:1297', '11079:1297'];
+  const boxes = tileBoxes(keys);
+  assert.equal(boxes.length, 3);
+  const area = (b) => (b.north - b.south) * (b.east - b.west);
+  const tile = area(tileBounds(11079, 1297));
+  near(boxes.reduce((sum, b) => sum + area(b), 0), 5 * tile, 1e-12, 'the boxes cover exactly the five tiles');
+  const run = boxes.find((b) => b.east - b.west > WORLD.tileLon * 2);
+  assert.deepEqual(run, { ...tileBounds(11079, 1296), east: tileBounds(11079, 1298).east });
+  // Every tile's centre is in a box.
+  for (const k of keys) {
+    const { ty, tx } = parseKey(k);
+    const c = { lat: (ty + 0.5) * WORLD.tileLat, lon: (tx + 0.5) * WORLD.tileLon };
+    assert.ok(boxes.some((b) => c.lat > b.south && c.lat < b.north && c.lon > b.west && c.lon < b.east), k);
+  }
+  assert.deepEqual(tileBoxes([]), []);
+});
 
 test('roadProfile: lanes, one way, width and defaults', () => {
   const res = roadProfile({ highway: 'residential' });

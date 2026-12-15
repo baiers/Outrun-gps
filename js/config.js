@@ -9,7 +9,7 @@
 
 // Bump this when you deploy a new version. sw.js has the same number
 // (a unit test checks that the two match).
-export const APP_VERSION = '1.5.1';
+export const APP_VERSION = '1.5.2';
 
 // ---------------------------------------------------------------------------
 // External services (all free, OpenStreetMap based, no API key needed)
@@ -173,26 +173,34 @@ export const WORLD = {
   prefetchStepMetres: 5000,
   // At most this many tiles are kept on the GPU; the farthest go first.
   maxTiles: 40,
-  // Tiles asked for in one Overpass request: few for the map the car needs
-  // now (a small request is answered sooner), more for the prefetch.
-  batchTiles: 4,
-  batchTilesWanted: 2,
-  // Overpass API servers, tried in order. Fair use: one request at a time.
+  // Tiles asked for in one Overpass request: the map the car needs now,
+  // nearest first, topped up with the route further on. The public servers
+  // are overloaded (a request waits 10 to 40 s however small it is) and ask
+  // an app for few requests a day (about 50, all its users together), so:
+  // few, big requests.
+  batchTiles: 12,
+  // Overpass API servers; the first is the main one, the others are only
+  // asked while it is waiting out a failure. Fair use: one request at a time.
   overpass: [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
   ],
-  timeoutMs: 40000,
+  // A fallback server that fails (an error page, no answer) is left alone
+  // this long (ms), so a broken one does not hold up the main server.
+  serverDownMs: 15 * 60000,
+  timeoutMs: 60000,
   minIntervalMs: 1500,
-  // Waits after failed downloads (ms), the last value repeats. The map the
-  // car needs now and the prefetch count their failures apart, so a busy
-  // server that refuses the prefetch does not hold up the map around the car
-  // (the next try goes to the other server); the prefetch waits longer.
+  // Waits after the main server failed (ms), the last value repeats. Only
+  // its own failures count. The prefetch alone waits longer after a failure.
   retryMs: [5000, 15000, 30000, 60000],
   prefetchRetryMs: [30000, 60000, 120000],
-  // Downloaded tiles are kept on the phone this long, at most this many.
-  cacheDays: 30,
-  cacheMaxTiles: 600,
+  // Downloaded tiles are kept on the phone. Younger than freshDays they are
+  // used as they are; older ones are still shown at once, and downloaded
+  // again along with a request that goes anyway, or when the server has
+  // nothing else to do. At most cacheMaxTiles (about 100 kB each); the
+  // oldest go first.
+  freshDays: 60,
+  cacheMaxTiles: 1500,
   // Bump when the stored tile format changes; old cached tiles are refetched.
   dataVersion: 1,
   // Lane width used for the route road before the real road has loaded.

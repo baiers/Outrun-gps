@@ -36,6 +36,32 @@ export function tileBounds(ty, tx) {
   return { south: ty * LAT, west: tx * LON, north: (ty + 1) * LAT, east: (tx + 1) * LON };
 }
 
+/**
+ * The bounds to ask the map server for, for a set of tiles: tiles side by
+ * side in a row of the grid become one box, so a request along a road has
+ * a few boxes instead of one per tile.
+ */
+export function tileBoxes(keys) {
+  const rows = new Map();
+  for (const key of new Set(keys)) {
+    const { ty, tx } = parseKey(key);
+    if (!rows.has(ty)) rows.set(ty, []);
+    rows.get(ty).push(tx);
+  }
+  const out = [];
+  for (const [ty, txs] of rows) {
+    txs.sort((a, b) => a - b);
+    let start = txs[0];
+    for (let i = 1; i <= txs.length; i++) {
+      if (i < txs.length && txs[i] === txs[i - 1] + 1) continue;
+      const first = tileBounds(ty, start);
+      out.push({ ...first, east: tileBounds(ty, txs[i - 1]).east });
+      start = txs[i];
+    }
+  }
+  return out;
+}
+
 /** Centre of a tile. */
 export function tileCentre(ty, tx) {
   return { lat: (ty + 0.5) * LAT, lon: (tx + 0.5) * LON };

@@ -338,7 +338,8 @@ export function analyse(trip) {
   const slow = runs(driving, (s) => s.fps > 0 && s.fps < 25, 3000).map((r) => ({
     from: r.from, to: r.to, seconds: (r.to - r.from) / 1000, fps: Math.min(...r.items.map((s) => s.fps)),
   }));
-  const net = trip.events.filter((e) => e.type === 'net').map((e) => ({ w: e.w, ms: e.data[0], ahead: !!e.data[1], error: e.data[2] }));
+  // Server (index in WORLD.overpass) and tiles per request since 1.5.2.
+  const net = trip.events.filter((e) => e.type === 'net').map((e) => ({ w: e.w, ms: e.data[0], ahead: !!e.data[1], error: e.data[2], server: e.data[3] ?? null, tiles: e.data[4] ?? null }));
   const routes = trip.events.filter((e) => e.type === 'osrm').map((e) => ({ w: e.w, ms: e.data[0].ms, error: e.data[0].error || null }));
   const offs = trip.events.filter((e) => e.type === 'off').map((e) => {
     const next = trip.events.find((x) => x.type === 'nav' && /^reroute/.test(x.data[0]) && x.w >= e.w);
@@ -366,7 +367,12 @@ export function analyse(trip) {
     map: {
       downloads: net.length,
       wanted: { median: median(net.filter((n) => !n.ahead && !n.error).map((n) => n.ms)), p90: pct(net.filter((n) => !n.ahead && !n.error).map((n) => n.ms), 0.9) },
-      errors: net.filter((n) => n.error).map((n) => ({ w: n.w, error: n.error, ahead: n.ahead })),
+      errors: net.filter((n) => n.error).map((n) => ({ w: n.w, error: n.error, ahead: n.ahead, server: n.server })),
+      tiles: net.filter((n) => !n.error && n.tiles != null).reduce((sum, n) => sum + n.tiles, 0),
+      servers: [...new Set(net.filter((n) => n.server != null).map((n) => n.server))].sort().map((server) => {
+        const mine = net.filter((n) => n.server === server);
+        return { server, requests: mine.length, failed: mine.filter((n) => n.error).length };
+      }),
       missing: noMap,
     },
     fps: { median: median(fps), p10: pct(fps, 0.1), slow },
@@ -431,6 +437,9 @@ export function report(trip, a = analyse(trip)) {
   L.push('');
   L.push('## Kort');
   L.push(`* ${a.map.downloads} downloads. Kortet omkring bilen: ${a.map.wanted.median ?? '?'} ms (90 %: ${a.map.wanted.p90 ?? '?'} ms). ${a.map.errors.length} fejl${a.map.errors.length ? `: ${[...new Set(a.map.errors.map((e) => e.error))].join(', ')}` : ''}.`);
+  if (a.map.servers.length) {
+    L.push(`* ${a.map.tiles} felter hentet. ${a.map.servers.map((s) => `Server ${s.server + 1}: ${s.requests} forespørgsler, ${s.failed} fejlede`).join('; ')}.`);
+  }
   L.push('');
   L.push('## Sporskift (forsøg: passer de?)');
   if (!a.laneChanges.length) L.push('Ingen fundet.');
